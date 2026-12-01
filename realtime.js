@@ -36,6 +36,7 @@
                 if (!c) return;
                 if (m.event === 'phx_reply' && m.ref === c.joinRef) {
                     c.joined = !!(m.payload && m.payload.status === 'ok');
+                    if (!c.joined) console.warn('realtime join failed', c.topic, JSON.stringify(m.payload));
                     if (c.joined) c.flush();
                 } else if (m.event === 'broadcast' && m.payload && m.payload.event) {
                     c.handler(m.payload.event, m.payload.payload);
@@ -70,10 +71,18 @@
         }
 
         join(c) {
-            c.joinRef = this.push(c.topic, 'phx_join', {
-                config: { broadcast: { ack: false, self: false }, presence: { key: '' }, postgres_changes: [], private: false },
-                access_token: this.key,
-            });
+            // Phoenix: a join carries join_ref = its own ref, and every later message
+            // on the channel must repeat it or the server drops the message.
+            if (!this.ws || this.ws.readyState !== 1) return;
+            const ref = String(++this.ref);
+            c.joinRef = ref;
+            this.ws.send(JSON.stringify({
+                topic: c.topic, event: 'phx_join', ref, join_ref: ref,
+                payload: {
+                    config: { broadcast: { ack: false, self: false }, presence: { key: '' }, postgres_changes: [], private: false },
+                    access_token: this.key,
+                },
+            }));
         }
 
         /** handler(event, payload). Messages sent before the join completes are queued. */
