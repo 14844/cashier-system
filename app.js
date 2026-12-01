@@ -1,0 +1,316 @@
+/* Owner's phone app: read-only live view of the shop PC over an encrypted channel. */
+(function () {
+    'use strict';
+    const cfg = window.REMOTE_CONFIG || {};
+    const $ = (s, r = document) => r.querySelector(s);
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const money = (n) => { const v = Math.round((Number(n) || 0) * 100) / 100; return v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }); };
+    const cur = (n) => `${money(n)} <small>ج.م</small>`;
+    const L = 'ar-EG-u-nu-latn';
+    const time = (iso) => new Date(iso).toLocaleTimeString(L, { hour: '2-digit', minute: '2-digit' });
+    const date = (iso) => new Date(iso).toLocaleDateString(L, { day: 'numeric', month: 'short' });
+    const pad = (n) => String(n).padStart(2, '0');
+    const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return dayKey(d); };
+    const TYPE = { takeaway: 'تيك أواي', dinein: 'صالة', delivery: 'دليفري' };
+    const METHOD = { cash: 'كاش', card: 'فيزا', instapay: 'إنستاباي', wallet: 'محفظة' };
+    const STATUS = { paid: ['green', 'مدفوع'], unpaid: ['amber', 'لم يُحصّل'], void: ['red', 'ملغي'] };
+    const P = {
+        live: '<circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/>',
+        receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+        chart: '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+        clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+        monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>',
+        phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+        logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
+        cart: '<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>',
+    };
+    const icon = (n) => `<svg class="i" viewBox="0 0 24 24">${P[n] || ''}</svg>`;
+
+    const STORE = 'cashier-remote-v1';
+    let link = null;
+    try { link = JSON.parse(localStorage.getItem(STORE)); } catch (e) { /* ignore */ }
+
+    let rt = null;
+    let chan = null;
+    let key = null;
+    let tab = 'live';
+    let live = null;
+    let liveAt = 0;
+    let screenOn = false;
+    let screenBig = false;
+    let screen = null;
+    const pending = new Map();
+
+    function toast(msg) {
+        const t = $('#toast');
+        t.innerHTML = `<div>${esc(msg)}</div>`;
+        clearTimeout(toast.t);
+        toast.t = setTimeout(() => { t.innerHTML = ''; }, 3000);
+    }
+
+    if (!cfg.supabaseUrl || !cfg.anonKey) {
+        $('#app').innerHTML = '<div class="pair"><h1>الموقع مش متظبط</h1><p class="muted">ناقص إعدادات الاتصال في config.js</p></div>';
+        return;
+    }
+    rt = new Realtime({ url: cfg.supabaseUrl, key: cfg.anonKey, onStatus: () => drawTop() });
+    rt.connect();
+
+    // ------------------------------------------------------------ pairing
+    function pairScreen(err) {
+        $('#app').innerHTML = `<form class="pair" autocomplete="off">
+            <div class="logo">${icon('phone')}</div>
+            <h1>اربط موبايلك بالمحل</h1>
+            <p class="muted" style="font-weight:600">على كمبيوتر الكاشير: الإعدادات ← ربط الموبايل ← ربط موبايل جديد، واكتب الكود اللي هيظهر.</p>
+            <input class="input code" name="code" placeholder="XXXXX-XXXXX" maxlength="11" autocapitalize="characters" required>
+            <input class="input" name="name" placeholder="اسم الموبايل (مثلاً: موبايل أحمد)" value="موبايل المدير">
+            ${err ? `<div class="pill red" style="align-self:flex-start">${esc(err)}</div>` : ''}
+            <button class="btn primary block" type="submit">ربط</button>
+        </form>`;
+        $('form').onsubmit = async (e) => {
+            e.preventDefault();
+            const code = RCrypto.normCode(e.target.code.value);
+            if (code.length !== 10) return toast('الكود 10 حروف وأرقام');
+            const btn = e.target.querySelector('button');
+            btn.disabled = true;
+            btn.textContent = 'بيربط…';
+            try { await pair(code, e.target.name.value.trim() || 'موبايل'); } catch (x) { pairScreen(x.message); }
+        };
+    }
+
+    async function pair(code, name) {
+        const pkey = await RCrypto.pairKey(code);
+        const topic = await RCrypto.pairTopic(code);
+        const data = await new Promise((resolve, reject) => {
+            const c = rt.channel(topic, async (ev, p) => {
+                if (ev !== 'welcome' || !p || !p.d) return;
+                try { resolve(await RCrypto.open(pkey, p.d)); } catch (e) { /* not for us */ }
+            });
+            const hello = async () => c.send('hello', { d: await RCrypto.seal(pkey, { name }) });
+            hello();
+            const again = setInterval(hello, 4000);
+            setTimeout(() => { clearInterval(again); c.leave(); reject(new Error('مفيش رد — اتأكد من الكود وإن الكمبيوتر متصل بالنت')); }, 25000);
+            pair.done = () => { clearInterval(again); setTimeout(() => c.leave(), 500); };
+        });
+        pair.done();
+        link = { deviceId: data.deviceId, channel: data.channel, key: data.key, shop: data.shop };
+        try { localStorage.setItem(STORE, JSON.stringify(link)); } catch (e) { /* ignore */ }
+        start();
+    }
+
+    // ------------------------------------------------------------ linked
+    async function start() {
+        key = await RCrypto.importKey(link.key);
+        chan = rt.channel(`pos-${link.channel}`, async (ev, p) => {
+            if (ev !== 'm' || !p || !p.d) return;
+            let m;
+            try { m = await RCrypto.open(key, p.d); } catch (e) { return; }
+            if (m.t === 'res') {
+                const r = pending.get(m.id);
+                if (r) { pending.delete(m.id); m.ok ? r.resolve(m.data) : r.reject(new Error(m.error || 'خطأ')); }
+            } else if (m.t === 'live') {
+                live = m.data; liveAt = Date.now(); drawTop();
+                if (tab === 'live') drawLive();
+            } else if (m.t === 'screen') {
+                screen = m; const img = $('#scr'); if (img) img.src = `data:image/jpeg;base64,${m.jpg}`;
+                const at = $('#scr-at'); if (at) at.textContent = time(m.at);
+            } else if (m.t === 'revoked') {
+                forget('الموبايل ده اتفصل من الكمبيوتر');
+            }
+        });
+        shell();
+        watch();
+        setInterval(watch, 10000);
+        setInterval(drawTop, 5000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) watch(); });
+    }
+
+    async function send(obj) { chan.send('m', { d: await RCrypto.seal(key, obj) }); }
+    function watch() { if (!document.hidden && chan) send({ t: 'watch', screen: tab === 'live' && screenOn }); }
+    function call(m, p) {
+        const id = Math.random().toString(36).slice(2);
+        return new Promise((resolve, reject) => {
+            pending.set(id, { resolve, reject });
+            send({ t: 'req', id, m, p });
+            setTimeout(() => { if (pending.delete(id)) reject(new Error('الكمبيوتر مش بيرد — ممكن يكون مقفول أو النت فاصل')); }, 15000);
+        });
+    }
+    function forget(msg) {
+        try { localStorage.removeItem(STORE); } catch (e) { /* ignore */ }
+        if (chan) chan.leave();
+        link = null; chan = null;
+        pairScreen(msg);
+    }
+
+    function shell() {
+        $('#app').innerHTML = `<header class="top"><h1 id="shop">${esc(link.shop || 'المحل')}</h1><span id="status"></span>
+            <button id="out" aria-label="خروج">${icon('logout')}</button></header>
+            <main id="main"></main>
+            <nav class="tabs">${[['live', 'مباشر', 'live'], ['orders', 'الطلبات', 'receipt'], ['reports', 'التقارير', 'chart'], ['shifts', 'الورديات', 'clock']]
+                .map(([id, l, i]) => `<button data-tab="${id}" class="${tab === id ? 'on' : ''}">${icon(i)}${l}</button>`).join('')}</nav>`;
+        $('.tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
+        $('#out').onclick = () => {
+            if (!confirm('تفصل الموبايل ده عن المحل؟ هتحتاج تربطه تاني من الكمبيوتر.')) return;
+            send({ t: 'bye' }).finally(() => setTimeout(() => forget(), 300));
+        };
+        drawTop();
+        go(tab);
+    }
+
+    function drawTop() {
+        const el = $('#status');
+        if (!el) return;
+        const fresh = Date.now() - liveAt < 25000;
+        el.innerHTML = !rt.connected ? '<span class="pill red"><span class="dot"></span>مفيش نت</span>'
+            : fresh ? '<span class="pill green"><span class="dot"></span>مباشر</span>'
+                : `<span class="pill amber"><span class="dot"></span>${live ? `آخر تحديث ${time(live.at)}` : 'مستني الكمبيوتر…'}</span>`;
+        if (live && $('#shop')) $('#shop').textContent = live.shop;
+    }
+
+    function go(t) {
+        tab = t;
+        document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+        window.scrollTo(0, 0);
+        ({ live: drawLive, orders: drawOrders, reports: drawReports, shifts: drawShifts })[t]();
+        watch();
+    }
+
+    // ------------------------------------------------------------ live
+    function drawLive() {
+        const m = $('#main');
+        if (!live) { m.innerHTML = '<div class="card empty">مستني بيانات من الكمبيوتر…</div>'; return; }
+        const s = live.shift;
+        const c = live.cart;
+        m.innerHTML = `
+            ${live.clockProblem ? '<div class="card" style="background:var(--red-soft);color:var(--red);font-weight:800">ساعة الكمبيوتر غلط والبيع واقف لحد ما تتظبط</div>' : ''}
+            <div class="kpis">
+                <div class="kpi accent"><div class="l">مبيعات الوردية</div><div class="v num">${s ? cur(s.sales) : '—'}</div><div class="s">${s ? `${s.ordersCount} طلب` : 'الوردية مقفولة'}</div></div>
+                <div class="kpi"><div class="l">المفروض في الدرج</div><div class="v num">${s ? cur(s.expectedCash) : '—'}</div><div class="s">${s ? `بداية ${money(s.openingCash)}` : ''}</div></div>
+                <div class="kpi"><div class="l">مبيعات النهارده</div><div class="v num">${cur(live.today.sales)}</div><div class="s">${live.today.orders} طلب</div></div>
+                <div class="kpi"><div class="l">مصروفات / مرتجع</div><div class="v num">${s ? cur(s.expensesTotal + (s.refundsTotal || 0)) : '—'}</div><div class="s">${s ? `ملغي ${s.voidCount} • لم يُحصّل ${money(s.unpaidTotal)}` : ''}</div></div>
+            </div>
+            <div class="card">
+                <div class="row between"><h3 style="margin:0">${icon('monitor')} شاشة الكاشير</h3><button class="chip ${screenOn ? 'on' : ''}" id="scr-btn">${screenOn ? 'إيقاف' : 'شوف الشاشة'}</button></div>
+                ${screenOn ? `<img id="scr" class="screen-img" alt="" style="margin-top:10px" ${screen ? `src="data:image/jpeg;base64,${screen.jpg}"` : ''}><div class="muted" style="font-size:12px;margin-top:4px">آخر صورة: <span id="scr-at">${screen ? time(screen.at) : '…'}</span></div>` : ''}
+            </div>
+            <div class="card">
+                <h3>${icon('cart')} الطلب اللي بيتكتب دلوقتي ${live.cashier ? `<span class="pill">${esc(live.cashier)}</span>` : '<span class="pill">مفيش حد داخل</span>'}</h3>
+                ${c && c.lines.length ? c.lines.map((l) => `<div class="list-item"><div class="main"><b>${l.qty} × ${esc(l.name)}</b>${l.variant ? ` <span class="muted">(${esc(l.variant)})</span>` : ''}${l.mods.length ? `<div class="muted" style="font-size:12.5px">${l.mods.map(esc).join(' • ')}</div>` : ''}</div><b class="num">${money(l.total)}</b></div>`).join('')
+                    + `<div class="row between" style="padding-top:8px;font-weight:900"><span>الإجمالي</span><span class="num">${cur(c.total)}</span></div>` : '<div class="empty">مفيش طلب مفتوح</div>'}
+            </div>
+            <div class="card"><h3>${icon('receipt')} آخر الطلبات</h3>${orderList(live.recent)}</div>
+            ${live.today.top.length ? `<div class="card"><h3>${icon('chart')} الأكثر مبيعاً النهارده</h3>${bars(live.today.top)}</div>` : ''}`;
+        $('#scr-btn').onclick = () => { screenOn = !screenOn; screenBig = false; drawLive(); watch(); };
+        const img = $('#scr');
+        if (img) {
+            img.classList.toggle('big', screenBig);
+            img.onclick = () => { screenBig = !screenBig; img.classList.toggle('big', screenBig); };
+        }
+        bindOrders(m);
+    }
+
+    const orderList = (list) => (list && list.length ? list.map((o) => {
+        const st = STATUS[o.status] || ['', o.status];
+        return `<button class="list-item" data-order="${esc(o.id)}"><span class="tno num">${o.ticketNo}</span>
+            <div class="main"><b>${esc(TYPE[o.type] || o.type)}${o.table ? ` • ترابيزة ${esc(o.table)}` : ''}${o.customer ? ` • ${esc(o.customer)}` : ''}</b>
+            <div class="muted" style="font-size:12.5px">${time(o.createdAt)} • ${esc(o.user)} • ${o.items} صنف</div></div>
+            <div style="text-align:left"><b class="num">${money(o.total)}</b><div><span class="pill ${st[0]}" style="height:20px;font-size:11px">${st[1]}</span></div></div></button>`;
+    }).join('') : '<div class="empty">مفيش طلبات</div>');
+
+    const bars = (items) => {
+        const max = Math.max(1, ...items.map((x) => x.total));
+        return items.map((x) => `<div style="padding:6px 0"><div class="row between" style="font-weight:700;font-size:13.5px"><span>${esc(x.name)} <span class="muted">(${x.qty})</span></span><span class="num">${money(x.total)}</span></div><div class="bar"><i style="width:${(x.total / max) * 100}%"></i></div></div>`).join('');
+    };
+
+    function bindOrders(root) {
+        root.querySelectorAll('[data-order]').forEach((b) => { b.onclick = () => showOrder(b.dataset.order); });
+    }
+
+    async function showOrder(id) {
+        const host = $('#sheet');
+        host.innerHTML = '<div class="sheet-bg"><div class="sheet"><div class="empty">بيحمّل…</div></div></div>';
+        host.firstChild.onclick = (e) => { if (e.target === host.firstChild) host.innerHTML = ''; };
+        try {
+            const o = await call('order', { id });
+            const st = STATUS[o.status] || ['', o.status];
+            host.querySelector('.sheet').innerHTML = `
+                <div class="row between"><h2 style="font-size:20px;font-weight:900">طلب رقم ${o.ticketNo}</h2><span class="pill ${st[0]}">${st[1]}</span></div>
+                <div class="muted" style="font-weight:600;margin:4px 0 10px">فاتورة #${o.invoiceNo} • ${date(o.createdAt)} ${time(o.createdAt)} • ${esc(o.user ? o.user.name : '')} • ${esc(TYPE[o.type])}</div>
+                ${o.voidInfo ? `<div class="card" style="background:var(--red-soft);color:var(--red);font-weight:700;margin-bottom:10px">اتلغى بواسطة ${esc(o.voidInfo.by.name)}: ${esc(o.voidInfo.reason)}</div>` : ''}
+                ${o.lines.map((l) => `<div class="list-item"><div class="main"><b>${l.qty} × ${esc(l.name)}</b>${l.variant ? ` <span class="muted">(${esc(l.variant)})</span>` : ''}${l.modifiers && l.modifiers.length ? `<div class="muted" style="font-size:12.5px">${l.modifiers.map((x) => esc(x.label)).join(' • ')}</div>` : ''}${l.note ? `<div style="color:var(--amber);font-size:12.5px">${esc(l.note)}</div>` : ''}</div><b class="num">${money(l.total)}</b></div>`).join('')}
+                ${o.discountAmount ? `<div class="row between" style="padding-top:8px"><span>خصم${o.discount && o.discount.by ? ` (${esc(o.discount.by.name)})` : ''}</span><span class="num">- ${money(o.discountAmount)}</span></div>` : ''}
+                <div class="row between" style="padding-top:8px;font-size:20px;font-weight:900"><span>الإجمالي</span><span class="num">${cur(o.total)}</span></div>
+                <div class="row" style="flex-wrap:wrap;margin-top:8px">${o.payments.map((p) => `<span class="pill green">${METHOD[p.method] || p.method}: ${money(p.amount)}</span>`).join('')}</div>
+                <button class="btn block" style="margin-top:16px" id="close-sheet">رجوع</button>`;
+            $('#close-sheet').onclick = () => { host.innerHTML = ''; };
+        } catch (e) { host.innerHTML = ''; toast(e.message); }
+    }
+
+    // ------------------------------------------------------------ orders
+    let oDay = dayKey(new Date());
+    async function drawOrders() {
+        const m = $('#main');
+        m.innerHTML = `<input class="input" type="date" id="o-day" value="${oDay}"><div class="card" id="o-list"><div class="empty">بيحمّل…</div></div>`;
+        $('#o-day').onchange = (e) => { oDay = e.target.value; drawOrders(); };
+        try {
+            const list = await call('orders', { from: oDay, to: oDay });
+            if (tab !== 'orders') return;
+            const liveList = list.filter((o) => o.status !== 'void');
+            $('#o-list').innerHTML = `<div class="row between" style="font-weight:800;margin-bottom:6px"><span>${liveList.length} طلب</span><span class="num">${cur(liveList.reduce((s, o) => s + o.total, 0))}</span></div>${orderList(list)}`;
+            bindOrders($('#o-list'));
+        } catch (e) { $('#o-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+    }
+
+    // ------------------------------------------------------------ reports
+    let preset = 'today';
+    const PRESETS = () => {
+        const d = new Date();
+        return {
+            today: ['النهارده', addDays(0), addDays(0)],
+            yday: ['امبارح', addDays(-1), addDays(-1)],
+            week: ['آخر 7 أيام', addDays(-6), addDays(0)],
+            month: ['الشهر ده', dayKey(new Date(d.getFullYear(), d.getMonth(), 1)), addDays(0)],
+        };
+    };
+    async function drawReports() {
+        const m = $('#main');
+        const ps = PRESETS();
+        m.innerHTML = `<div class="chips">${Object.entries(ps).map(([k, v]) => `<button class="chip ${preset === k ? 'on' : ''}" data-p="${k}">${v[0]}</button>`).join('')}</div><div id="r-body"><div class="card empty">بيحمّل…</div></div>`;
+        m.querySelector('.chips').onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { preset = b.dataset.p; drawReports(); } };
+        try {
+            const r = await call('report', { from: ps[preset][1], to: ps[preset][2] });
+            if (tab !== 'reports') return;
+            const methods = Object.entries(r.byMethod);
+            $('#r-body').innerHTML = `
+                <div class="kpis">
+                    <div class="kpi accent"><div class="l">المبيعات</div><div class="v num">${cur(r.sales)}</div><div class="s">${r.ordersCount} طلب</div></div>
+                    <div class="kpi"><div class="l">الصافي بعد المصروفات</div><div class="v num">${cur(r.net)}</div><div class="s">مصروفات ${money(r.expensesTotal)}</div></div>
+                    <div class="kpi"><div class="l">متوسط الطلب</div><div class="v num">${cur(r.avgTicket)}</div></div>
+                    <div class="kpi"><div class="l">خصم / ملغي</div><div class="v num">${cur(r.discounts + r.voidTotal)}</div><div class="s">ملغي ${r.voidCount} طلب</div></div>
+                </div>
+                <div class="card"><h3>طرق الدفع</h3>${methods.length ? methods.map(([k, v]) => `<div class="row between" style="padding:5px 0;font-weight:700"><span>${METHOD[k] || k}</span><span class="num">${money(v)}</span></div>`).join('') : '<div class="empty">لا يوجد</div>'}</div>
+                <div class="card"><h3>الأكثر مبيعاً</h3>${r.items.length ? bars(r.items.slice(0, 10)) : '<div class="empty">لا يوجد</div>'}</div>
+                <div class="card"><h3>حسب الكاشير</h3>${Object.entries(r.byUser).map(([k, v]) => `<div class="row between" style="padding:5px 0;font-weight:700"><span>${esc(k)} <span class="muted">(${v.count})</span></span><span class="num">${money(v.total)}</span></div>`).join('') || '<div class="empty">لا يوجد</div>'}</div>`;
+        } catch (e) { $('#r-body').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+    }
+
+    // ------------------------------------------------------------ shifts
+    async function drawShifts() {
+        const m = $('#main');
+        m.innerHTML = '<div class="card empty">بيحمّل…</div>';
+        try {
+            const list = await call('shifts', {});
+            if (tab !== 'shifts') return;
+            m.innerHTML = list.length ? list.map((s) => `<div class="card">
+                <div class="row between"><b style="font-size:16px">وردية ${s.shiftNo}</b>${s.closedAt ? (s.variance == null ? '<span class="pill">مقفولة</span>' : s.variance === 0 ? '<span class="pill green">الدرج مظبوط</span>' : `<span class="pill ${s.variance < 0 ? 'red' : 'amber'}">${s.variance < 0 ? 'عجز' : 'زيادة'} ${money(Math.abs(s.variance))}</span>`) : '<span class="pill green"><span class="dot"></span>مفتوحة</span>'}</div>
+                <div class="muted" style="font-size:12.5px;font-weight:600">${date(s.openedAt)} ${time(s.openedAt)}${s.closedAt ? ` ← ${time(s.closedAt)}` : ''} • ${esc(s.openedBy.name)}</div>
+                <div class="row between" style="margin-top:8px;font-weight:700"><span>المبيعات (${s.ordersCount})</span><span class="num">${money(s.sales)}</span></div>
+                <div class="row between muted" style="font-weight:700"><span>مصروفات</span><span class="num">${money(s.expensesTotal)}</span></div>
+                ${s.countedCash != null ? `<div class="row between muted" style="font-weight:700"><span>الدرج: المفروض / الفعلي</span><span class="num">${money(s.expectedCash)} / ${money(s.countedCash)}</span></div>` : ''}
+            </div>`).join('') : '<div class="card empty">مفيش ورديات</div>';
+        } catch (e) { m.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+    }
+
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    if (link) start(); else pairScreen();
+})();
