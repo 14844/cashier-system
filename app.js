@@ -316,6 +316,7 @@
             $('#tg-list').innerHTML = `<div class="kpis">
                     <div class="kpi"><div class="l">مستني القبول</div><div class="v num">${list.filter((x) => x.status === 'new').length}</div></div>
                     <div class="kpi"><div class="l">اتعمل</div><div class="v num">${done.length}</div><div class="s">${money(done.reduce((s, x) => s + x.total, 0))} ج.م</div></div>
+                    ${(() => { const r = list.filter((x) => x.rating && x.rating.stars); return r.length ? `<div class="kpi"><div class="l">متوسط التقييم</div><div class="v num">${(r.reduce((s, x) => s + x.rating.stars, 0) / r.length).toFixed(1)} ⭐</div><div class="s">${r.length} تقييم</div></div>` : ''; })()}
                 </div>` + (list.length ? list.map((x) => {
                     const st = TG[x.status] || ['', x.status];
                     const last = x.history[x.history.length - 1] || {};
@@ -325,6 +326,7 @@
                         <div class="muted" style="font-size:13px">${esc(x.address)}</div>
                         <div style="margin:6px 0;font-size:13.5px">${x.items.map((l) => `${l.qty} × ${esc(l.name)}${l.variant ? ` (${esc(l.variant)})` : ''}`).join('، ')}</div>
                         ${last.reason ? `<div class="muted" style="font-size:13px">السبب: ${esc(last.reason)}</div>` : ''}
+                        ${x.rating && x.rating.stars ? `<div style="font-weight:800;font-size:13.5px;color:${x.rating.stars <= 3 ? 'var(--red)' : 'var(--green)'}">التقييم: ${'⭐'.repeat(x.rating.stars)}${x.rating.comment ? ` — «${esc(x.rating.comment)}»` : ''}</div>` : ''}
                         <div class="row between"><b class="num">${cur(x.total)}</b>${x.ticketNo ? `<span class="muted">طلب رقم ${x.ticketNo} ←</span>` : ''}</div></div>`;
                 }).join('') : '<div class="card empty">مفيش طلبات تليجرام</div>');
             bindOrders($('#tg-list'));
