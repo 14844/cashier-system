@@ -23,6 +23,7 @@
         monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>',
         phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
         logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
+        send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
         cart: '<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>',
     };
     const icon = (n) => `<svg class="i" viewBox="0 0 24 24">${P[n] || ''}</svg>`;
@@ -49,11 +50,31 @@
         toast.t = setTimeout(() => { t.innerHTML = ''; }, 3000);
     }
 
-    if (!cfg.supabaseUrl || !cfg.anonKey) {
-        $('#app').innerHTML = '<div class="pair"><h1>الموقع مش متظبط</h1><p class="muted">ناقص إعدادات الاتصال في config.js</p></div>';
+    // One website for every shop: the shop's connection comes from the pairing link (QR).
+    let invite = null;
+    const m0 = /[#&]p=([A-Za-z0-9_-]+)/.exec(location.hash || '');
+    if (m0) {
+        try {
+            const b = m0[1].replace(/-/g, '+').replace(/_/g, '/');
+            invite = JSON.parse(atob(b + '='.repeat((4 - (b.length % 4)) % 4)));
+        } catch (e) { invite = null; }
+        history.replaceState(null, '', location.pathname);
+    }
+    const conn = link && link.supabaseUrl ? { url: link.supabaseUrl, key: link.anonKey }
+        : invite ? { url: invite.u, key: invite.k }
+            : cfg.supabaseUrl ? { url: cfg.supabaseUrl, key: cfg.anonKey } : null;
+    if (!conn) {
+        $('#app').innerHTML = `<div class="pair">
+            <div class="logo">${icon('phone')}</div>
+            <h1>اربط موبايلك بالمحل</h1>
+            <p class="muted" style="font-weight:600">على كمبيوتر الكاشير: الإعدادات ← السحابة وربط الموبايل ← ربط موبايل جديد. افتح كاميرا الموبايل ووجّهها على المربع اللي هيظهر، ودوس على الرابط.</p>
+            <p class="muted" style="font-weight:600">أو الصق رابط الربط هنا:</p>
+            <input class="input" id="paste" dir="ltr" placeholder="https://...#p=...">
+            <button class="btn primary block" id="go">ربط</button></div>`;
+        $('#go').onclick = () => { const v = $('#paste').value.trim(); const i = v.indexOf('#'); if (i >= 0) { location.hash = v.slice(i); location.reload(); } };
         return;
     }
-    rt = new Realtime({ url: cfg.supabaseUrl, key: cfg.anonKey, onStatus: () => { drawTop(); drawOffline(); } });
+    rt = new Realtime({ url: conn.url, key: conn.key, onStatus: () => { drawTop(); drawOffline(); } });
     rt.connect();
 
     // Without internet nothing is shown: a full-screen notice until it comes back.
@@ -112,7 +133,7 @@
             pair.done = () => { clearInterval(again); setTimeout(() => c.leave(), 500); };
         });
         pair.done();
-        link = { deviceId: data.deviceId, channel: data.channel, key: data.key, shop: data.shop };
+        link = { deviceId: data.deviceId, channel: data.channel, key: data.key, shop: data.shop, supabaseUrl: conn.url, anonKey: conn.key };
         try { localStorage.setItem(STORE, JSON.stringify(link)); } catch (e) { /* ignore */ }
         start();
     }
@@ -165,7 +186,7 @@
         $('#app').innerHTML = `<header class="top"><h1 id="shop">${esc(link.shop || 'المحل')}</h1><span id="status"></span>
             <button id="out" aria-label="خروج">${icon('logout')}</button></header>
             <main id="main"></main>
-            <nav class="tabs">${[['live', 'مباشر', 'live'], ['orders', 'الطلبات', 'receipt'], ['reports', 'التقارير', 'chart'], ['shifts', 'الورديات', 'clock']]
+            <nav class="tabs">${[['live', 'مباشر', 'live'], ['orders', 'الطلبات', 'receipt'], ['telegram', 'تليجرام', 'send'], ['reports', 'التقارير', 'chart'], ['shifts', 'الورديات', 'clock']]
                 .map(([id, l, i]) => `<button data-tab="${id}" class="${tab === id ? 'on' : ''}">${icon(i)}${l}</button>`).join('')}</nav>`;
         $('.tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
         $('#out').onclick = () => {
@@ -190,7 +211,7 @@
         tab = t;
         document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
         window.scrollTo(0, 0);
-        ({ live: drawLive, orders: drawOrders, reports: drawReports, shifts: drawShifts })[t]();
+        ({ live: drawLive, orders: drawOrders, telegram: drawTelegram, reports: drawReports, shifts: drawShifts })[t]();
         watch();
     }
 
@@ -202,6 +223,7 @@
         const c = live.cart;
         m.innerHTML = `
             ${live.clockProblem ? '<div class="card" style="background:var(--red-soft);color:var(--red);font-weight:800">ساعة الكمبيوتر غلط والبيع واقف لحد ما تتظبط</div>' : ''}
+            ${(live.telegram || []).some((x) => x.status === 'new') ? `<div class="card" style="background:var(--amber-soft);color:var(--amber);font-weight:800" id="tg-alert">${icon('send')} فيه ${live.telegram.filter((x) => x.status === 'new').length} طلب تليجرام مستني القبول</div>` : ''}
             <div class="kpis">
                 <div class="kpi accent"><div class="l">مبيعات الوردية</div><div class="v num">${s ? cur(s.sales) : '—'}</div><div class="s">${s ? `${s.ordersCount} طلب` : 'الوردية مقفولة'}</div></div>
                 <div class="kpi"><div class="l">المفروض في الدرج</div><div class="v num">${s ? cur(s.expectedCash) : '—'}</div><div class="s">${s ? `بداية ${money(s.openingCash)}` : ''}</div></div>
@@ -280,6 +302,35 @@
         } catch (e) { $('#o-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
     }
 
+    // ------------------------------------------------------------ telegram bot orders
+    const TG = { new: ['amber', 'مستني القبول'], accepted: ['', 'اتقبل'], out: ['', 'خرج مع المندوب'], delivered: ['green', 'اتسلّم'], rejected: ['red', 'اترفض'], returned: ['red', 'اتلغى / اترجع'] };
+    let tgDays = 1;
+    async function drawTelegram() {
+        const m = $('#main');
+        m.innerHTML = `<div class="chips">${[[1, 'النهارده وامبارح'], [7, 'آخر أسبوع'], [30, 'آخر شهر']].map(([d, l]) => `<button class="chip ${tgDays === d ? 'on' : ''}" data-d="${d}">${l}</button>`).join('')}</div><div id="tg-list"><div class="card empty">بيحمّل…</div></div>`;
+        m.querySelector('.chips').onclick = (e) => { const b = e.target.closest('[data-d]'); if (b) { tgDays = Number(b.dataset.d); drawTelegram(); } };
+        try {
+            const list = await call('telegram', { days: tgDays });
+            if (tab !== 'telegram') return;
+            const done = list.filter((x) => ['accepted', 'out', 'delivered'].includes(x.status));
+            $('#tg-list').innerHTML = `<div class="kpis">
+                    <div class="kpi"><div class="l">مستني القبول</div><div class="v num">${list.filter((x) => x.status === 'new').length}</div></div>
+                    <div class="kpi"><div class="l">اتعمل</div><div class="v num">${done.length}</div><div class="s">${money(done.reduce((s, x) => s + x.total, 0))} ج.م</div></div>
+                </div>` + (list.length ? list.map((x) => {
+                    const st = TG[x.status] || ['', x.status];
+                    const last = x.history[x.history.length - 1] || {};
+                    return `<div class="card" ${x.orderId ? `data-order="${esc(x.orderId)}"` : ''}>
+                        <div class="row between"><span class="pill ${st[0]}">${st[1]}</span><span class="muted num" style="font-size:12.5px">${date(x.createdAt)} ${time(x.createdAt)}</span></div>
+                        <div style="font-weight:800;margin-top:6px">${esc(x.customer || 'عميل')} • <span class="num" dir="ltr">${esc(x.phone)}</span> ${x.phoneVerified ? '' : '<span class="pill red" style="height:20px;font-size:11px">رقم مكتوب</span>'}</div>
+                        <div class="muted" style="font-size:13px">${esc(x.address)}</div>
+                        <div style="margin:6px 0;font-size:13.5px">${x.items.map((l) => `${l.qty} × ${esc(l.name)}${l.variant ? ` (${esc(l.variant)})` : ''}`).join('، ')}</div>
+                        ${last.reason ? `<div class="muted" style="font-size:13px">السبب: ${esc(last.reason)}</div>` : ''}
+                        <div class="row between"><b class="num">${cur(x.total)}</b>${x.ticketNo ? `<span class="muted">طلب رقم ${x.ticketNo} ←</span>` : ''}</div></div>`;
+                }).join('') : '<div class="card empty">مفيش طلبات تليجرام</div>');
+            bindOrders($('#tg-list'));
+        } catch (e) { $('#tg-list').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+    }
+
     // ------------------------------------------------------------ reports
     let preset = 'today';
     const PRESETS = () => {
@@ -331,5 +382,9 @@
     }
 
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
-    if (link) start(); else pairScreen();
+    if (link) start();
+    else if (invite && invite.c) {
+        $('#app').innerHTML = `<div class="pair"><div class="logo">${icon('phone')}</div><h1>بيربط بالمحل…</h1><p class="muted" style="font-weight:600">ثواني بس</p></div>`;
+        pair(RCrypto.normCode(invite.c), 'موبايل المدير').catch((e) => pairScreen(e.message));
+    } else pairScreen();
 })();

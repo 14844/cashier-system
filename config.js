@@ -1,1 +1,2 @@
-window.REMOTE_CONFIG = {"supabaseUrl": "https://dunpfbejaabivkimrqip.supabase.co", "anonKey": "sb_publishable_O4Mf2E9uwb_lw5VFgpIYog_8pxvIZvi", "siteUrl": "https://cashier-system-five.vercel.app"}
+// One website serves every shop: each shop's connection comes from the pairing link.
+window.REMOTE_CONFIG = {"supabaseUrl": "", "anonKey": "", "siteUrl": ""}
