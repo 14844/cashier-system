@@ -53,8 +53,27 @@
         $('#app').innerHTML = '<div class="pair"><h1>الموقع مش متظبط</h1><p class="muted">ناقص إعدادات الاتصال في config.js</p></div>';
         return;
     }
-    rt = new Realtime({ url: cfg.supabaseUrl, key: cfg.anonKey, onStatus: () => drawTop() });
+    rt = new Realtime({ url: cfg.supabaseUrl, key: cfg.anonKey, onStatus: () => { drawTop(); drawOffline(); } });
     rt.connect();
+
+    // Without internet nothing is shown: a full-screen notice until it comes back.
+    const bootAt = Date.now();
+    function drawOffline() {
+        const off = !navigator.onLine || (!rt.connected && Date.now() - bootAt > 4000);
+        let el = $('#offline');
+        if (!off) { if (el) el.remove(); return; }
+        if (el) return;
+        el = document.createElement('div');
+        el.id = 'offline';
+        el.className = 'offline';
+        el.innerHTML = `<div class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="M19 12.86a10 10 0 0 0-2-1.43"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="m2 2 20 20"/></svg></div>
+            <h2>مفيش اتصال بالإنترنت</h2>
+            <p class="muted" style="font-weight:600">اتأكد من الواي فاي أو بيانات الموبايل.<br>الصفحة هتفتح لوحدها أول ما النت يرجع.</p>`;
+        document.body.appendChild(el);
+    }
+    window.addEventListener('online', () => { rt.backoff = 1000; rt.retry(); drawOffline(); });
+    window.addEventListener('offline', drawOffline);
+    setInterval(drawOffline, 2000);
 
     // ------------------------------------------------------------ pairing
     function pairScreen(err) {
