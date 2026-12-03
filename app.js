@@ -38,6 +38,8 @@
     let tab = 'live';
     let live = null;
     let liveAt = 0;
+    let heardAt = 0; // last message from the PC (any kind)
+    let startedAt = 0;
     let screenOn = false;
     let screenBig = false;
     let screen = null;
@@ -60,8 +62,10 @@
         } catch (e) { invite = null; }
         history.replaceState(null, '', location.pathname);
     }
-    const conn = link && link.supabaseUrl ? { url: link.supabaseUrl, key: link.anonKey }
-        : invite ? { url: invite.u, key: invite.k }
+    // A freshly scanned QR always wins over an old saved link (the PC may have forgotten that one).
+    if (invite && invite.c && link) { try { localStorage.removeItem(STORE); } catch (e) { /* ignore */ } link = null; }
+    const conn = invite && invite.u ? { url: invite.u, key: invite.k }
+        : link && link.supabaseUrl ? { url: link.supabaseUrl, key: link.anonKey }
             : cfg.supabaseUrl ? { url: cfg.supabaseUrl, key: cfg.anonKey } : null;
     if (!conn) {
         $('#app').innerHTML = `<div class="pair">
@@ -141,11 +145,13 @@
 
     // ------------------------------------------------------------ linked
     async function start() {
+        startedAt = Date.now();
         key = await RCrypto.importKey(link.key);
         chan = rt.channel(`pos-${link.channel}`, async (ev, p) => {
             if (ev !== 'm' || !p || !p.d) return;
             let m;
             try { m = await RCrypto.open(key, p.d); } catch (e) { return; }
+            heardAt = Date.now();
             if (m.t === 'res') {
                 const r = pending.get(m.id);
                 if (r) { pending.delete(m.id); m.ok ? r.resolve(m.data) : r.reject(new Error(m.error || 'خطأ')); }
@@ -209,6 +215,28 @@
             : fresh ? '<span class="pill green"><span class="dot"></span>مباشر</span>'
                 : `<span class="pill amber"><span class="dot"></span>${live ? `آخر تحديث ${time(live.at)}` : 'مستني الكمبيوتر…'}</span>`;
         if (live && $('#shop')) $('#shop').textContent = live.shop;
+        relinkHint();
+    }
+
+    /**
+     * Connected, but the PC never answered since this page opened: either the PC is off,
+     * or it no longer knows this phone (unlinked, reinstalled, new data). Offer a fresh link
+     * instead of waiting forever.
+     */
+    function relinkHint() {
+        const show = link && rt.connected && !heardAt && Date.now() - startedAt > 30000;
+        let el = $('#relink');
+        if (!show) { if (el) el.remove(); return; }
+        if (el) return;
+        el = document.createElement('div');
+        el.id = 'relink';
+        el.className = 'card';
+        el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:84px;z-index:50;border:1px solid var(--amber)';
+        el.innerHTML = `<b>الكمبيوتر مش بيرد على الموبايل ده</b>
+            <p class="muted" style="font-weight:600;margin:6px 0 10px">لو الكمبيوتر شغال وعليه نت، يبقى الموبايل ده محتاج يتربط من جديد: على الكمبيوتر الإعدادات ← ربط موبايل جديد، وصوّر الـ QR.</p>
+            <button class="btn primary block" id="relink-go">اربط من جديد</button>`;
+        document.body.appendChild(el);
+        $('#relink-go').onclick = () => { el.remove(); forget(); };
     }
 
     function go(t) {
@@ -534,9 +562,9 @@
     }
 
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
-    if (link) start();
-    else if (invite && invite.c) {
+    if (invite && invite.c) {
         $('#app').innerHTML = `<div class="pair"><div class="logo">${icon('phone')}</div><h1>بيربط بالمحل…</h1><p class="muted" style="font-weight:600">ثواني بس</p></div>`;
         pair(RCrypto.normCode(invite.c), 'موبايل المدير').catch((e) => pairScreen(e.message));
-    } else pairScreen();
+    } else if (link) start();
+    else pairScreen();
 })();
