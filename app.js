@@ -80,7 +80,8 @@
     // Without internet nothing is shown: a full-screen notice until it comes back.
     const bootAt = Date.now();
     function drawOffline() {
-        const off = !navigator.onLine || (!rt.connected && Date.now() - bootAt > 4000);
+        // A driver keeps working offline: his taps are saved on the phone and sent later.
+        const off = !(link && link.role === 'driver') && (!navigator.onLine || (!rt.connected && Date.now() - bootAt > 4000));
         let el = $('#offline');
         if (!off) { if (el) el.remove(); return; }
         if (el) return;
@@ -133,7 +134,7 @@
             pair.done = () => { clearInterval(again); setTimeout(() => c.leave(), 500); };
         });
         pair.done();
-        link = { deviceId: data.deviceId, channel: data.channel, key: data.key, shop: data.shop, supabaseUrl: conn.url, anonKey: conn.key };
+        link = { deviceId: data.deviceId, channel: data.channel, key: data.key, shop: data.shop, supabaseUrl: conn.url, anonKey: conn.key, role: data.role || 'owner', driverName: data.driverName || '' };
         try { localStorage.setItem(STORE, JSON.stringify(link)); } catch (e) { /* ignore */ }
         start();
     }
@@ -154,10 +155,13 @@
             } else if (m.t === 'screen') {
                 screen = m; const img = $('#scr'); if (img) img.src = `data:image/jpeg;base64,${m.jpg}`;
                 const at = $('#scr-at'); if (at) at.textContent = time(m.at);
+            } else if (m.t === 'driver') {
+                setHome(m.data); liveAt = Date.now(); drawDriver();
             } else if (m.t === 'revoked') {
                 forget('الموبايل ده اتفصل من الكمبيوتر');
             }
         });
+        if (link.role === 'driver') { driverShell(); return; }
         shell();
         watch();
         setInterval(watch, 10000);
@@ -176,7 +180,7 @@
         });
     }
     function forget(msg) {
-        try { localStorage.removeItem(STORE); } catch (e) { /* ignore */ }
+        try { localStorage.removeItem(STORE); localStorage.removeItem('cashier-driver-home'); } catch (e) { /* ignore */ } // customers' addresses don't stay on an unlinked phone
         if (chan) chan.leave();
         link = null; chan = null;
         pairScreen(msg);
@@ -239,6 +243,14 @@
                 ${c && c.lines.length ? c.lines.map((l) => `<div class="list-item"><div class="main"><b>${l.qty} × ${esc(l.name)}</b>${l.variant ? ` <span class="muted">(${esc(l.variant)})</span>` : ''}${l.mods.length ? `<div class="muted" style="font-size:12.5px">${l.mods.map(esc).join(' • ')}</div>` : ''}</div><b class="num">${money(l.total)}</b></div>`).join('')
                     + `<div class="row between" style="padding-top:8px;font-weight:900"><span>الإجمالي</span><span class="num">${cur(c.total)}</span></div>` : '<div class="empty">مفيش طلب مفتوح</div>'}
             </div>
+            ${(live.deliveries || []).length ? `<div class="card"><h3>🛵 الدليفري دلوقتي</h3>${live.deliveries.map((d) => {
+                const late = d.status === 'out' && (Date.now() - new Date(d.outAt)) / 60000 >= 45;
+                return `<div class="list-item"><span class="tno num">${d.ticketNo}</span><div class="main"><b>${d.status === 'out' ? `مع ${esc(d.driverName)}` : 'مستني مندوب'}</b>
+                <div class="muted" style="font-size:12.5px">${esc(d.area || (d.customer && d.customer.address) || '')}${d.status === 'out' ? ` • من ${Math.round((Date.now() - new Date(d.outAt)) / 60000)} د` : ''}</div></div>
+                ${late ? '<span class="pill red" style="height:20px;font-size:11px">متأخر</span>' : ''}<b class="num">${money(d.total)}</b></div>`;
+            }).join('')}</div>` : ''}
+            ${(live.alerts || []).length ? `<div class="card"><h3>🔔 آخر التنبيهات</h3>${live.alerts.slice(0, 8).map((a) => `<div class="list-item"><div class="main"><b>${{ red: '🔴', orange: '🟠', info: '⚪' }[a.level] || ''} ${esc(a.title)}</b>
+                <div class="muted" style="font-size:12.5px">${esc(a.lines.filter(Boolean)[0] || '')} • ${time(a.at)}</div></div></div>`).join('')}</div>` : ''}
             <div class="card"><h3>${icon('receipt')} آخر الطلبات</h3>${orderList(live.recent)}</div>
             ${live.today.top.length ? `<div class="card"><h3>${icon('chart')} الأكثر مبيعاً النهارده</h3>${bars(live.today.top)}</div>` : ''}`;
         $('#scr-btn').onclick = () => { screenOn = !screenOn; screenBig = false; drawLive(); watch(); };
@@ -300,6 +312,144 @@
             $('#o-list').innerHTML = `<div class="row between" style="font-weight:800;margin-bottom:6px"><span>${liveList.length} طلب</span><span class="num">${cur(liveList.reduce((s, o) => s + o.total, 0))}</span></div>${orderList(list)}`;
             bindOrders($('#o-list'));
         } catch (e) { $('#o-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+    }
+
+    // ------------------------------------------------------------ DRIVER screen
+    /*
+     * The driver sees only his orders. "اتسلّم" / "مرتجع" are saved on the phone first
+     * (queue) and sent when there is a connection, with the real time they happened,
+     * so a driver with no signal in the street loses nothing.
+     */
+    let dHome = null;
+    const QKEY = 'cashier-driver-queue';
+    const HKEY = 'cashier-driver-home';
+    const loadQ = () => { try { return JSON.parse(localStorage.getItem(QKEY)) || []; } catch (e) { return []; } };
+    const saveQ = (q) => { try { localStorage.setItem(QKEY, JSON.stringify(q)); } catch (e) { /* ignore */ } };
+    let sending = false;
+
+    function driverShell() {
+        $('#app').innerHTML = `<header class="top"><h1>🛵 ${esc(link.driverName || 'المندوب')}</h1><span id="status"></span>
+            <button id="out" aria-label="خروج">${icon('logout')}</button></header><main id="main"><div class="card empty">بيحمّل…</div></main>`;
+        $('#out').onclick = () => { if (confirm('تفصل الموبايل ده؟ هتحتاج تربطه تاني من الكمبيوتر.')) send({ t: 'bye' }).finally(() => setTimeout(() => forget(), 300)); };
+        // Last known list kept on the phone, so a reload with no signal still shows his orders.
+        try { dHome = JSON.parse(localStorage.getItem(HKEY)) || null; } catch (e) { /* ignore */ }
+        const refresh = () => { watch(); call('home', {}).then((d) => { setHome(d); liveAt = Date.now(); drawDriver(); }).catch(() => drawDriver()); flushQ(); };
+        refresh();
+        setInterval(() => { watch(); flushQ(); drawTop(); }, 8000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+        window.addEventListener('online', () => setTimeout(refresh, 1500));
+    }
+
+    async function flushQ() {
+        if (sending) return;
+        const q = loadQ();
+        if (!q.length || !rt.connected) { drawDriver(); return; }
+        sending = true;
+        try {
+            for (const item of q) {
+                try {
+                    await call('act', item);
+                    saveQ(loadQ().filter((x) => x.clientId !== item.clientId));
+                } catch (e) {
+                    if (/مش بيرد/.test(e.message)) break; // shop PC offline: try again later
+                    saveQ(loadQ().filter((x) => x.clientId !== item.clientId)); // refused for good (e.g. already done)
+                    toast(e.message);
+                }
+            }
+        } finally { sending = false; }
+        call('home', {}).then((d) => { setHome(d); drawDriver(); }).catch(() => {});
+    }
+
+    function setHome(d) { dHome = d; try { localStorage.setItem(HKEY, JSON.stringify(d)); } catch (e) { /* ignore */ } }
+
+    function queueAction(item) {
+        const q = loadQ();
+        q.push(Object.assign({ clientId: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, at: new Date().toISOString() }, item));
+        saveQ(q);
+        drawDriver();
+        flushQ();
+    }
+
+    const mapUrl = (o) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([o.customer.address, o.area].filter(Boolean).join(' '))}`;
+
+    function drawDriver() {
+        const m = $('#main');
+        if (!m || link.role !== 'driver') return;
+        const q = loadQ();
+        if (!dHome) { m._html = ''; m.innerHTML = '<div class="card empty">مستني المحل…</div>'; return; }
+        const pendingIds = new Set(q.map((x) => x.orderId));
+        const open = dHome.open.filter((o) => !pendingIds.has(o.id));
+        const mo = dHome.money;
+        const html = `
+            ${!dHome.driver.active ? '<div class="card" style="background:var(--red-soft);color:var(--red);font-weight:800">حسابك متوقف — كلّم المحل</div>' : ''}
+            ${q.length ? `<div class="card" style="background:var(--amber-soft);color:var(--amber);font-weight:800">⏳ ${q.length} عملية مستنية النت — هتتبعت لوحدها</div>` : ''}
+            ${mo ? `<div class="kpis">
+                <div class="kpi accent"><div class="l">لازم تسلّم للمحل</div><div class="v num">${cur(mo.toHand)}</div><div class="s">عهدة ${money(mo.float)} + حصّلت ${money(mo.cashCollected)}${mo.settled ? ' • اتسوّى ✓' : ''}</div></div>
+                <div class="kpi"><div class="l">سلّمت النهارده</div><div class="v num">${mo.delivered}</div><div class="s">${mo.otherCollected ? `إلكتروني ${money(mo.otherCollected)}` : ''}</div></div></div>` : ''}
+            <div class="card"><h3>🛵 معاك دلوقتي (${open.length})</h3>
+            ${open.length ? open.map((o) => `<div style="border-bottom:1px dashed var(--line);padding:12px 0">
+                <div class="row between"><b style="font-size:17px">طلب ${o.ticketNo}</b>${o.toCollect ? `<span class="pill amber" style="font-size:14px">حصّل ${money(o.toCollect)} ج.م</span>` : '<span class="pill green">مدفوع</span>'}</div>
+                <div style="font-weight:800;margin-top:4px">${esc(o.customer.name || 'العميل')}</div>
+                <div class="muted" style="font-weight:600">${esc(o.customer.address || '')}</div>
+                <div style="font-size:13.5px;margin:4px 0">${o.items.map((l) => `${l.qty} × ${esc(l.name)}${l.variant ? ` (${esc(l.variant)})` : ''}`).join('، ')}</div>
+                ${o.note ? `<div style="color:var(--amber);font-size:13px;font-weight:700">${esc(o.note)}</div>` : ''}
+                <div class="row" style="margin-top:8px;gap:8px">
+                    <a class="btn" style="flex:1;text-decoration:none;color:inherit" href="${esc(mapUrl(o))}" target="_blank" rel="noopener">📍 الخريطة</a>
+                    ${o.customer.phone ? `<a class="btn" style="flex:1;text-decoration:none;color:inherit" href="tel:${esc(o.customer.phone)}">📞 اتصل</a>` : ''}</div>
+                <div class="row" style="margin-top:8px;gap:8px">
+                    <button class="btn primary" style="flex:2" data-done="${esc(o.id)}">✅ اتسلّم</button>
+                    <button class="btn danger" style="flex:1" data-ret="${esc(o.id)}">↩️ مرتجع</button></div></div>`).join('') : '<div class="empty">مفيش طلبات معاك دلوقتي</div>'}</div>
+            ${dHome.done.length ? `<div class="card"><h3>خلّصتها النهارده</h3>${dHome.done.map((o) => `<div class="list-item"><span class="tno num">${o.ticketNo}</span><div class="main"><b>${o.status === 'delivered' ? '✅ اتسلّم' : '↩️ مرتجع'}</b><div class="muted" style="font-size:12.5px">${time(o.doneAt)}${o.status === 'delivered' ? ` • حصّلت ${money(o.collected)}${o.method !== 'cash' ? ` (${METHOD[o.method] || o.method})` : ''}` : ` • ${esc(o.reason)}`}</div></div></div>`).join('')}</div>` : ''}`;
+        if (m._html === html) return; // unchanged: don't swap buttons under the driver's finger
+        m._html = html;
+        m.innerHTML = html;
+        m.querySelectorAll('[data-done]').forEach((b) => { b.onclick = () => doneSheet(open.find((o) => o.id === b.dataset.done)); });
+        m.querySelectorAll('[data-ret]').forEach((b) => { b.onclick = () => returnSheet(open.find((o) => o.id === b.dataset.ret)); });
+    }
+
+    function sheet(html, bind) {
+        const host = $('#sheet');
+        host.innerHTML = `<div class="sheet-bg"><div class="sheet">${html}</div></div>`;
+        host.firstChild.onclick = (e) => { if (e.target === host.firstChild) host.innerHTML = ''; };
+        bind(host.querySelector('.sheet'), () => { host.innerHTML = ''; });
+    }
+
+    function doneSheet(o) {
+        let method = 'cash';
+        sheet(`<h2 style="font-size:20px;font-weight:900">اتسلّم — طلب ${o.ticketNo}</h2>
+            ${o.toCollect ? `<p class="muted" style="font-weight:700;margin:6px 0">المطلوب تحصيله: ${money(o.toCollect)} ج.م</p>
+            <label style="font-weight:700">حصّلت كام؟</label><input class="input" id="amt" type="number" inputmode="decimal" value="${o.toCollect}" style="font-size:22px;font-weight:900;text-align:center;margin:6px 0">
+            <div class="chips" id="meth">${Object.entries(METHOD).map(([k, l]) => `<button class="chip ${k === 'cash' ? 'on' : ''}" data-m="${k}">${l}</button>`).join('')}</div>
+            <div id="why" style="display:none;margin-top:8px"><label style="font-weight:700">ليه أقل من المطلوب؟</label>
+                <div class="chips" style="flex-wrap:wrap;margin:6px 0">${['العميل دفع جزء', 'العميل مكانش معاه فكة', 'خصم من المحل'].map((r) => `<button class="chip" data-r="${r}">${r}</button>`).join('')}</div>
+                <input class="input" id="whytxt" placeholder="أو اكتب السبب"></div>` : '<p style="font-weight:700;margin:8px 0">الطلب مدفوع في المحل — مفيش فلوس تتحصّل.</p>'}
+            <button class="btn primary block" id="ok" style="margin-top:14px;height:52px;font-size:18px">✅ تأكيد</button>`, (el, close) => {
+            const amt = el.querySelector('#amt');
+            const why = el.querySelector('#why');
+            const upd = () => { if (amt && why) why.style.display = Number(amt.value) < o.toCollect ? '' : 'none'; };
+            if (amt) amt.oninput = upd;
+            el.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => { method = b.dataset.m; el.querySelectorAll('[data-m]').forEach((x) => x.classList.toggle('on', x === b)); }; });
+            el.querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => { el.querySelector('#whytxt').value = b.dataset.r; }; });
+            el.querySelector('#ok').onclick = () => {
+                const a = amt ? Number(amt.value) : 0;
+                const reason = el.querySelector('#whytxt') ? el.querySelector('#whytxt').value.trim() : '';
+                if (amt && (Number.isNaN(a) || a < 0)) return toast('اكتب المبلغ');
+                if (amt && a < o.toCollect && !reason) return toast('اكتب السبب');
+                queueAction({ orderId: o.id, action: 'delivered', amount: a, method, reason });
+                close();
+                toast(rt.connected ? 'اتسجل ✅' : 'اتحفظ على الموبايل — هيتبعت للمحل أول ما النت يرجع');
+            };
+        });
+    }
+
+    function returnSheet(o) {
+        sheet(`<h2 style="font-size:20px;font-weight:900">مرتجع — طلب ${o.ticketNo}</h2><p class="muted" style="font-weight:700;margin:6px 0">ليه؟</p>
+            <div class="stack" style="display:flex;flex-direction:column;gap:8px">${['العميل رفض الطلب', 'مش لاقي العنوان', 'العميل مش بيرد', 'الطلب اتأخر والعميل لغاه'].map((r) => `<button class="btn" data-r="${r}">${r}</button>`).join('')}
+            <input class="input" id="other" placeholder="سبب تاني…"><button class="btn danger block" id="ok">↩️ تسجيل المرتجع</button></div>`, (el, close) => {
+            const go = (reason) => { queueAction({ orderId: o.id, action: 'returned', reason }); close(); toast(rt.connected ? 'اتسجل المرتجع' : 'اتحفظ على الموبايل — هيتبعت للمحل أول ما النت يرجع'); };
+            el.querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => go(b.dataset.r); });
+            el.querySelector('#ok').onclick = () => { const r = el.querySelector('#other').value.trim(); if (!r) return toast('اختار أو اكتب السبب'); go(r); };
+        });
     }
 
     // ------------------------------------------------------------ telegram bot orders
