@@ -255,7 +255,7 @@
         const c = live.cart;
         m.innerHTML = `
             ${live.clockProblem ? '<div class="card" style="background:var(--red-soft);color:var(--red);font-weight:800">ساعة الكمبيوتر غلط والبيع واقف لحد ما تتظبط</div>' : ''}
-            ${(live.telegram || []).some((x) => x.status === 'new') ? `<div class="card" style="background:var(--amber-soft);color:var(--amber);font-weight:800" id="tg-alert">${icon('send')} فيه ${live.telegram.filter((x) => x.status === 'new').length} طلب تليجرام مستني القبول</div>` : ''}
+            ${(live.telegram || []).some((x) => x.status === 'new') ? `<div class="card" style="background:var(--amber-soft);color:var(--amber);font-weight:800" id="tg-alert">${icon('send')} فيه ${live.telegram.filter((x) => x.status === 'new').length} طلب تليجرام مستني الكاشير يبدأه</div>` : ''}
             <div class="kpis">
                 <div class="kpi accent"><div class="l">مبيعات الوردية</div><div class="v num">${s ? cur(s.sales) : '—'}</div><div class="s">${s ? `${s.ordersCount} طلب` : 'الوردية مقفولة'}</div></div>
                 <div class="kpi"><div class="l">المفروض في الدرج</div><div class="v num">${s ? cur(s.expectedCash) : '—'}</div><div class="s">${s ? `بداية ${money(s.openingCash)}` : ''}</div></div>
@@ -481,7 +481,7 @@
     }
 
     // ------------------------------------------------------------ telegram bot orders
-    const TG = { new: ['amber', 'مستني القبول'], accepted: ['', 'اتقبل'], out: ['', 'خرج مع المندوب'], delivered: ['green', 'اتسلّم'], rejected: ['red', 'اترفض'], returned: ['red', 'اتلغى / اترجع'] };
+    const TG = { new: ['amber', 'مستني الكاشير يبدأه'], accepted: ['', 'بيتجهز'], out: ['', 'خرج مع المندوب'], delivered: ['green', 'اتسلّم'], rejected: ['red', 'اعتذرنا'], returned: ['red', 'اتلغى / اترجع'] };
     let tgDays = 1;
     async function drawTelegram() {
         const m = $('#main');
@@ -492,7 +492,7 @@
             if (tab !== 'telegram') return;
             const done = list.filter((x) => ['accepted', 'out', 'delivered'].includes(x.status));
             $('#tg-list').innerHTML = `<div class="kpis">
-                    <div class="kpi"><div class="l">مستني القبول</div><div class="v num">${list.filter((x) => x.status === 'new').length}</div></div>
+                    <div class="kpi"><div class="l">مستني الكاشير يبدأه</div><div class="v num">${list.filter((x) => x.status === 'new').length}</div></div>
                     <div class="kpi"><div class="l">اتعمل</div><div class="v num">${done.length}</div><div class="s">${money(done.reduce((s, x) => s + x.total, 0))} ج.م</div></div>
                     ${(() => { const r = list.filter((x) => x.rating && x.rating.stars); return r.length ? `<div class="kpi"><div class="l">متوسط التقييم</div><div class="v num">${(r.reduce((s, x) => s + x.rating.stars, 0) / r.length).toFixed(1)} ⭐</div><div class="s">${r.length} تقييم</div></div>` : ''; })()}
                 </div>` + (list.length ? list.map((x) => {
