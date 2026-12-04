@@ -537,29 +537,56 @@
         const pendingIds = new Set(q.map((x) => x.orderId));
         const open = dHome.open.filter((o) => !pendingIds.has(o.id));
         const mo = dHome.money;
+        const dr = dHome.driver;
+        const first = (dr.name || '?').trim().charAt(0);
+        const settled = mo && mo.settled;
+        const state = !dr.active ? ['off', 'حسابك متوقف — كلّم المحل']
+            : !dHome.shiftOpen ? ['off', 'مفيش وردية شغالة دلوقتي']
+            : settled ? ['done', 'اتحاسبت ✓']
+            : open.length ? ['busy', `في الطريق • ${open.length} طلب`] : ['free', 'متاح — مستني طلب'];
+        const owe = mo ? mo.toHand : 0;
         const html = `
-            ${!dHome.driver.active ? '<div class="card" style="background:var(--red-soft);color:var(--red);font-weight:800">حسابك متوقف — كلّم المحل</div>' : ''}
-            ${q.length ? `<div class="card" style="background:var(--amber-soft);color:var(--amber);font-weight:800">⏳ ${q.length} عملية مستنية النت — هتتبعت لوحدها</div>` : ''}
-            ${mo ? `<div class="kpis">
-                <div class="kpi accent"><div class="l">${mo.toHand < 0 ? 'المحل هيدفعلك' : 'لازم تسلّم للمحل'}</div><div class="v num">${cur(Math.abs(mo.toHand))}</div><div class="s">عهدة ${money(mo.float)} + حصّلت ${money(mo.cashCollected)}${mo.pay ? ` − مستحقاتك ${money(mo.pay)}` : ''}${mo.settled ? ' • اتسوّى ✓' : ''}</div></div>
-                <div class="kpi"><div class="l">سلّمت النهارده</div><div class="v num">${mo.delivered}</div><div class="s">${mo.otherCollected ? `إلكتروني ${money(mo.otherCollected)}` : ''}</div></div></div>` : ''}
-            <div class="card"><h3>🛵 معاك دلوقتي (${open.length})</h3>
-            ${open.length ? open.map((o) => `<div style="border-bottom:1px dashed var(--line);padding:12px 0">
-                <div class="row between"><b style="font-size:17px">طلب ${o.ticketNo}</b>${o.toCollect ? `<span class="pill amber" style="font-size:14px">حصّل ${money(o.toCollect)} ج.م</span>` : '<span class="pill green">مدفوع</span>'}</div>
-                <div style="font-weight:800;margin-top:4px">${esc(o.customer.name || 'العميل')}</div>
-                <div class="muted" style="font-weight:600">${esc(o.customer.address || '')}</div>
-                <div style="font-size:13.5px;margin:4px 0">${o.items.map((l) => `${l.qty} × ${esc(l.name)}${l.variant ? ` (${esc(l.variant)})` : ''}`).join('، ')}</div>
-                ${o.note ? `<div style="color:var(--amber);font-size:13px;font-weight:700">${esc(o.note)}</div>` : ''}
-                <div class="row" style="margin-top:8px;gap:8px">
-                    <a class="btn" style="flex:1;text-decoration:none;color:inherit" href="${esc(mapUrl(o))}" target="_blank" rel="noopener">📍 الخريطة</a>
-                    ${o.customer.phone ? `<a class="btn" style="flex:1;text-decoration:none;color:inherit" href="tel:${esc(o.customer.phone)}">📞 اتصل</a>` : ''}</div>
-                <div class="row" style="margin-top:8px;gap:8px">
-                    <button class="btn primary" style="flex:2" data-done="${esc(o.id)}">✅ اتسلّم</button>
-                    <button class="btn danger" style="flex:1" data-ret="${esc(o.id)}">↩️ مرتجع</button></div></div>`).join('') : '<div class="empty">مفيش طلبات معاك دلوقتي</div>'}</div>
-            ${dHome.done.length ? `<div class="card"><h3>خلّصتها النهارده</h3>${dHome.done.map((o) => `<div class="list-item"><span class="tno num">${o.ticketNo}</span><div class="main"><b>${o.status === 'delivered' ? '✅ اتسلّم' : '↩️ مرتجع'}</b><div class="muted" style="font-size:12.5px">${time(o.doneAt)}${o.status === 'delivered' ? ` • حصّلت ${money(o.collected)}${o.method !== 'cash' ? ` (${METHOD[o.method] || o.method})` : ''}` : ` • ${esc(o.reason)}`}</div></div></div>`).join('')}</div>` : ''}`;
+            <section class="d-hero">
+                <div class="d-top"><div class="d-ava">${esc(first)}</div>
+                    <div style="flex:1;min-width:0"><div class="d-hi">أهلاً ${esc(dr.name || '')} 👋</div><div class="d-state ${state[0]}"><i></i>${state[1]}</div></div></div>
+                <div class="d-earn">
+                    <div><div class="l">كسبت النهارده</div><div class="v">${N('earn', dHome.earnedToday || 0)} <small>ج.م</small></div><div class="s">${esc(dr.payRule || '')}</div></div>
+                    <div class="d-sep"></div>
+                    <div><div class="l">${settled ? 'سلّمت للمحل' : owe < 0 ? 'المحل هيدفعلك' : 'هتسلّم للمحل'}</div><div class="v">${N('owe', settled ? settled.handed : Math.abs(owe))} <small>ج.م</small></div><div class="s">${settled ? `الساعة ${time(settled.at)}` : 'لحد آخر طلب'}</div></div>
+                </div>
+            </section>
+            ${q.length ? `<div class="card d-note amber">⏳ ${q.length} عملية مستنية النت — هتتبعت لوحدها</div>` : ''}
+            ${settled ? `<div class="card d-note green"><b>الوردية شغالة، بس إنت اتحاسبت خلاص ✓</b><div>مش هيجيلك طلبات تاني لحد الوردية الجاية. شكراً على مجهودك النهارده 🙏</div></div>` : ''}
+            ${mo && !settled ? `<div class="card d-break"><h3>حسابك في الوردية دي</h3>
+                <div class="row between"><span>العهدة (الفكة)</span><b class="num">${money(mo.float)}</b></div>
+                <div class="row between"><span>+ كاش حصّلته (${mo.delivered} طلب)</span><b class="num">${money(mo.cashCollected)}</b></div>
+                ${mo.otherCollected ? `<div class="row between muted"><span>(إلكتروني ${money(mo.otherCollected)} — مش معاك)</span><span></span></div>` : ''}
+                <div class="row between"><span>− مستحقاتك</span><b class="num">${money(mo.pay || 0)}</b></div>
+                <div class="row between tot"><span>${owe < 0 ? 'المحل هيدفعلك' : 'هتسلّم'}</span><b class="num">${cur(Math.abs(owe))}</b></div></div>` : ''}
+            <h3 class="d-h">معاك دلوقتي <span class="pill">${open.length}</span></h3>
+            ${open.length ? open.map((o) => `<article class="card d-order">
+                <div class="row between"><b class="d-no">طلب #${o.ticketNo}</b>${o.toCollect ? `<span class="d-cash">حصّل ${money(o.toCollect)} ج.م</span>` : '<span class="pill green">مدفوع</span>'}</div>
+                <div class="d-steps"><span class="on">اتجهز</span><span class="on">خرج معاك</span><span>اتسلّم</span></div>
+                <div class="d-cust"><b>${esc(o.customer.name || 'العميل')}</b><div class="muted">${o.area ? `<b>${esc(o.area)}</b> — ` : ''}${esc(o.customer.address || '')}</div></div>
+                <div class="d-items">${o.items.map((l) => `${l.qty} × ${esc(l.name)}${l.variant ? ` (${esc(l.variant)})` : ''}`).join('، ')}</div>
+                ${o.note ? `<div class="d-warn">${esc(o.note)}</div>` : ''}
+                <div class="d-actions">
+                    <a class="btn" href="${esc(mapUrl(o))}" target="_blank" rel="noopener">📍 الخريطة</a>
+                    ${o.customer.phone ? `<a class="btn" href="tel:${esc(o.customer.phone)}">📞 اتصل</a>` : ''}</div>
+                <div class="d-actions">
+                    <button class="btn primary big" data-done="${esc(o.id)}">✅ اتسلّم</button>
+                    <button class="btn danger" data-ret="${esc(o.id)}">↩️ مرتجع</button></div></article>`).join('')
+                : `<div class="card d-empty"><div class="d-scooter">🛵</div><b>${settled ? 'خلصت شغلك النهارده' : 'مفيش طلبات معاك'}</b><div class="muted">${settled || !dHome.shiftOpen ? '' : 'أول ما الكاشير يديك طلب هيظهر هنا'}</div></div>`}
+            ${dHome.done.length ? `<h3 class="d-h">خلّصتها النهارده <span class="pill">${dHome.done.length}</span></h3><div class="card d-done">${dHome.done.map((o) => `<div class="d-row">
+                <span class="d-ic ${o.status === 'delivered' ? 'ok' : 'bad'}">${o.status === 'delivered' ? '✓' : '↩'}</span>
+                <div class="main"><b>طلب #${o.ticketNo}</b><div class="muted">${time(o.doneAt)}${o.status === 'delivered' ? ` • حصّلت ${money(o.collected)}${o.method !== 'cash' ? ` (${METHOD[o.method] || o.method})` : ''}` : ` • ${esc(o.reason)}`}</div></div>
+                <div class="d-right">${o.earn ? `<span class="d-plus">+${money(o.earn)}</span>` : ''}${o.balance != null ? `<div class="muted">معاك ${money(o.balance)}</div>` : ''}</div></div>`).join('')}</div>` : ''}`;
         if (m._html === html) return; // unchanged: don't swap buttons under the driver's finger
+        const firstPaint = !m._html;
         m._html = html;
         m.innerHTML = html;
+        FX.count(m);
+        if (firstPaint) FX.enter(m);
         m.querySelectorAll('[data-done]').forEach((b) => { b.onclick = () => doneSheet(open.find((o) => o.id === b.dataset.done)); });
         m.querySelectorAll('[data-ret]').forEach((b) => { b.onclick = () => returnSheet(open.find((o) => o.id === b.dataset.ret)); });
     }
