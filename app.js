@@ -15,19 +15,9 @@
     const TYPE = { takeaway: 'تيك أواي', dinein: 'صالة', delivery: 'دليفري' };
     const METHOD = { cash: 'كاش', card: 'فيزا', instapay: 'إنستاباي', wallet: 'محفظة' };
     const STATUS = { paid: ['green', 'مدفوع'], unpaid: ['amber', 'لم يُحصّل'], void: ['red', 'ملغي'] };
-    const P = {
-        live: '<circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/>',
-        receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
-        chart: '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
-        clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
-        monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>',
-        phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
-        back: '<path d="m15 18-6-6 6-6"/>',
-        logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
-        send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
-        cart: '<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>',
-    };
-    const icon = (n) => `<svg class="i" viewBox="0 0 24 24">${P[n] || ''}</svg>`;
+    const I = Scenes.I;
+    const tile = Scenes.tile;
+    const icon = (n) => I(n === 'phone' ? 'mobile' : n); // "phone" here = the mobile device (pairing screens)
 
     // ------------------------------------------------------------ motion (light: CSS + a little JS)
     // Everything is skipped when the phone asks for less motion.
@@ -292,7 +282,7 @@
     }
 
     function shell() {
-        $('#app').innerHTML = `<header class="top"><h1 id="shop">${esc(link.shop || 'المحل')}</h1><span id="status"></span>
+        $('#app').innerHTML = `<header class="top"><span class="brand-logo" id="logo">${esc((link.shop || 'م').trim().charAt(0))}</span><h1 id="shop">${esc(link.shop || 'المحل')}</h1><span id="status"></span>
             <button id="out" aria-label="خروج">${icon('logout')}</button></header>
             <main id="main"></main>
             <nav class="tabs"><span class="ind"></span>${[['live', 'الرئيسية', 'live'], ['orders', 'الطلبات', 'receipt'], ['telegram', 'تليجرام', 'send'], ['reports', 'التقارير', 'chart'], ['shifts', 'الورديات', 'clock']]
@@ -359,57 +349,88 @@
         const mins = (t) => Math.round((Date.now() - new Date(t)) / 60000);
         const dels = live.deliveries || [];
         const late = dels.filter((d) => d.status === 'out' && mins(d.outAt) >= 45);
+        const tgToday = (live.telegram || []).filter((x) => new Date(x.createdAt).toDateString() === new Date().toDateString());
         const tgNew = (live.telegram || []).filter((x) => x.status === 'new').length;
         const reds = (live.alerts || []).filter((a) => a.level === 'red' && Date.now() - new Date(a.at) < 3 * 3600000);
         const leaks = s && s.unhanded ? s.unhanded.filter((u) => u.settled) : [];
-        // Only what needs the owner now — the rest is folded below.
-        const todo = [
-            live.clockProblem && ['red', 'ساعة الكمبيوتر غلط والبيع واقف لحد ما تتظبط', ''],
-            !s && ['amber', 'مفيش وردية مفتوحة دلوقتي', ''],
-            tgNew && ['amber', `${tgNew} طلب تليجرام مستني الكاشير يبدأه`, 'telegram'],
-            late.length && ['red', `${late.length} دليفري متأخر (أكتر من 45 دقيقة)`, ''],
-            ...leaks.map((u) => ['red', `${esc(u.name)} معاه ${money(u.amount)} ج.م بعد ما اتحاسب`, '']),
-            ...reds.slice(0, 3).map((a) => ['red', esc(a.title), '']),
-            ...(live.feedback || []).filter((f) => f.stars <= 2 || (f.comment && f.stars <= 3)).slice(0, 3)
-                .map((f) => ['amber', `شكوى ${'⭐'.repeat(f.stars)} — طلب ${f.ticketNo || ''}${f.comment ? `: "${esc(f.comment.slice(0, 60))}"` : ''}`, '']),
-        ].filter(Boolean);
         const fb = live.feedback || [];
         const fbAvg = fb.length ? Math.round((fb.reduce((a, f) => a + f.stars, 0) / fb.length) * 10) / 10 : null;
+        // Only what needs the owner now — the rest is folded below. [tone, icon, text, tab]
+        const todo = [
+            live.clockProblem && ['red', 'clock', 'ساعة الكمبيوتر غلط والبيع واقف لحد ما تتظبط', ''],
+            !s && ['amber', 'store', 'مفيش وردية مفتوحة دلوقتي', ''],
+            tgNew && ['blue', 'send', `${tgNew} طلب تليجرام مستني الكاشير يبدأه`, 'telegram'],
+            late.length && ['red', 'scooter', `${late.length} دليفري متأخر (أكتر من 45 دقيقة)`, ''],
+            ...leaks.map((u) => ['red', 'wallet', `${esc(u.name)} معاه ${money(u.amount)} ج.م بعد ما اتحاسب`, '']),
+            ...reds.slice(0, 3).map((a) => ['red', 'alert', esc(a.title), '']),
+            ...fb.filter((f) => f.stars <= 2 || (f.comment && f.stars <= 3)).slice(0, 3)
+                .map((f) => ['amber', 'star', `شكوى ${f.stars}/5 — طلب ${f.ticketNo || ''}${f.comment ? `: «${esc(f.comment.slice(0, 60))}»` : ''}`, '']),
+        ].filter(Boolean);
         const outNow = dels.filter((d) => d.status === 'out').length;
+        const withDrivers = s ? (s.driverCash || 0) + (s.driverFloats || 0) - (s.driverHanded || 0) : 0;
+        const sales = s ? s.sales : live.today.sales;
+        const orders = s ? s.ordersCount : live.today.orders;
+
+        // Sales per hour, the last 12 hours (needs the updated PC app; hidden otherwise).
+        const hrs = live.today.hours || [];
+        const nowH = new Date().getHours();
+        const win = Array.from({ length: 12 }, (_, i) => (nowH - 11 + i + 24) % 24).filter((h) => h <= nowH);
+        const hmax = Math.max(1, ...win.map((h) => hrs[h] || 0));
+        const hl = (h) => `${h % 12 || 12}${h < 12 ? 'ص' : 'م'}`;
+        const chart = win.filter((h) => hrs[h] > 0).length >= 2 ?`<div class="o-chart">${win.map((h, i) => `<div class="o-col ${h === nowH ? 'now' : ''}" title="${hl(h)}: ${money(hrs[h] || 0)}"><i style="--h:${Math.max(4, Math.round(((hrs[h] || 0) / hmax) * 100))}%;--i:${i}"></i><span>${i % 3 === 0 || h === nowH ? hl(h) : ''}</span></div>`).join('')}</div>` : '';
+
+        const drivers = s && s.drivers ? s.drivers.filter((d) => d.name) : [];
+        const drvRow = (d) => {
+            const st = d.settled ? ['done', 'اتحاسب ✓'] : d.out ? ['busy', `في الطريق • ${d.out} طلب`] : ['free', 'فاضي'];
+            return `<div class="o-drv"><div class="o-ava"><span>${esc(d.name.trim().charAt(0))}</span><i class="st ${st[0]}"></i></div>
+                <div class="main"><b>${esc(d.name)}</b><small>${st[1]} • وصّل ${d.delivered}</small></div>
+                <div class="o-drv-m">${d.settled ? `<small>سلّم</small><b class="num">${money(d.settled.handed)}</b>` : `<small>معاه</small><b class="num">${money(d.expected)}</b>`}</div></div>`;
+        };
+
         m.innerHTML = `
-            <div class="hero tilt">
-                <div class="hero-l">${s ? `مبيعات الوردية • ${s.ordersCount} طلب` : 'مبيعات النهارده'}</div>
-                <div class="hero-v">${N('hero', s ? s.sales : live.today.sales)} <small>ج.م</small></div>
-                <div class="hero-s">${s ? `النهارده كله ${money(live.today.sales)} • ${live.today.orders} طلب` : `${live.today.orders} طلب`}</div>
+            <section class="o-hero tilt ${s ? '' : 'closed'}">
+                <div class="o-hero-in">
+                    <div class="o-hero-t">
+                        <div class="o-label">${s ? `مبيعات الوردية ${s.shiftNo ? `#${s.shiftNo}` : ''}` : 'مبيعات النهارده'}</div>
+                        <div class="o-big">${N('hero', sales)}<small>ج.م</small></div>
+                        <div class="o-tags"><span>${I('receipt')}${orders} طلب</span>${live.today.avg ? `<span>${I('chart')}متوسط ${money(live.today.avg)}</span>` : ''}</div>
+                    </div>
+                    <div class="o-scene">${Scenes.shop({ initial: live.shop, open: !!s })}</div>
+                </div>
+                ${chart}
+                ${s ? `<div class="o-foot">النهارده كله <b class="num">${money(live.today.sales)}</b> ج.م • ${live.today.orders} طلب</div>` : ''}
+            </section>
+            <div class="o-kpis">
+                <div class="o-kpi">${tile('wallet', 'orange')}<div><small>المفروض في الدرج</small><b>${s ? N('drawer', s.expectedCash) : '—'}</b><em>${s ? `بداية ${money(s.openingCash)}` : 'الوردية مقفولة'}</em></div></div>
+                <div class="o-kpi">${tile('scooter', 'navy')}<div><small>مع المناديب</small><b>${s ? N('drv', withDrivers) : '—'}</b><em>${outNow ? `${outNow} طلب في الطريق` : 'مفيش طلبات بره'}</em></div></div>
+                <button class="o-kpi" data-tab="telegram">${tile('send', 'blue')}<div><small>طلبات تليجرام</small><b class="num">${tgToday.length}</b><em>${tgNew ? `${tgNew} مستني الكاشير` : 'كله اتعامل معاه'}</em></div></button>
+                <div class="o-kpi">${tile('star', 'amber')}<div><small>تقييم العملاء</small><b class="num">${fbAvg != null ? `${fbAvg}<small>/5</small>` : '—'}</b><em>${fb.length ? `${fb.length} تقييم النهارده` : 'لسه مفيش تقييمات'}</em></div></div>
             </div>
-            <div class="kpis">
-                <div class="kpi"><div class="l">المفروض في الدرج</div><div class="v">${s ? N('drawer', s.expectedCash) : '—'}</div><div class="s">${s ? `بداية ${money(s.openingCash)}` : 'الوردية مقفولة'}</div></div>
-                <div class="kpi"><div class="l">مع المناديب</div><div class="v">${s ? N('drv', (s.driverCash || 0) + (s.driverFloats || 0) - (s.driverHanded || 0)) : '—'}</div><div class="s">${outNow ? `${outNow} طلب في الطريق` : 'مفيش طلبات بره'}</div></div>
-            </div>
-            <div class="card attn ${todo.length ? '' : 'ok'}">
-                <h3>${todo.length ? '⚡ محتاج انتباهك' : '✅ كله تمام'}</h3>
-                ${todo.length ? todo.map(([lv, t, to]) => `<${to ? `button data-tab="${to}"` : 'div'} class="todo"><i class="dot ${lv}"></i><span>${t}</span>${to ? icon('back') : ''}</${to ? 'button' : 'div'}>`).join('') : '<div class="muted" style="font-weight:600">مفيش حاجة مستنياك دلوقتي</div>'}
-            </div>
-            ${dels.length ? fold('del', `🛵 الدليفري دلوقتي (${dels.length})`, dels.map((d) => `<div class="list-item"><span class="tno num">${d.ticketNo}</span><div class="main"><b>${d.status === 'out' ? `مع ${esc(d.driverName)}` : 'مستني مندوب'}</b>
+            <section class="card o-attn ${todo.length ? '' : 'ok'}">
+                <div class="o-h">${tile(todo.length ? 'bell' : 'check', todo.length ? 'red' : 'green', 'sm')}<b>${todo.length ? 'محتاج انتباهك' : 'كله تمام'}</b>${todo.length ? `<span class="o-count">${todo.length}</span>` : ''}</div>
+                ${todo.length ? todo.map(([tone, ic, t, to]) => `<${to ? `button data-tab="${to}"` : 'div'} class="todo">${tile(ic, tone, 'sm')}<span>${t}</span>${to ? I('back') : ''}</${to ? 'button' : 'div'}>`).join('') : '<p class="o-okp">مفيش حاجة مستنياك دلوقتي، المحل ماشي تمام.</p>'}
+            </section>
+            ${drivers.length ? `<section class="card o-drivers"><div class="o-h">${tile('scooter', 'navy', 'sm')}<b>المناديب</b><span class="o-count">${drivers.length}</span></div>${drivers.map(drvRow).join('')}</section>` : ''}
+            ${dels.length ? fold('del', `${tile('map', 'orange', 'sm')} الدليفري دلوقتي`, dels.map((d) => `<div class="list-item"><span class="tno num">${d.ticketNo}</span><div class="main"><b>${d.status === 'out' ? `مع ${esc(d.driverName)}` : 'مستني مندوب'}</b>
                 <div class="muted" style="font-size:12.5px">${esc(d.area || (d.customer && d.customer.address) || '')}${d.status === 'out' ? ` • من ${mins(d.outAt)} د` : ''}</div></div>
-                ${late.includes(d) ? '<span class="pill red" style="height:20px;font-size:11px">متأخر</span>' : ''}<b class="num">${money(d.total)}</b></div>`).join(''), late.length ? '<span class="pill red">متأخر</span>' : '') : ''}
-            ${fold('cart', `${icon('cart')} الطلب اللي بيتكتب دلوقتي`, (c && c.lines.length ? c.lines.map((l) => `<div class="list-item"><div class="main"><b>${l.qty} × ${esc(l.name)}</b>${l.variant ? ` <span class="muted">(${esc(l.variant)})</span>` : ''}${l.mods.length ? `<div class="muted" style="font-size:12.5px">${l.mods.map(esc).join(' • ')}</div>` : ''}</div><b class="num">${money(l.total)}</b></div>`).join('')
+                ${late.includes(d) ? '<span class="pill red">متأخر</span>' : ''}<b class="num">${money(d.total)}</b></div>`).join(''), `<span class="pill ${late.length ? 'red' : ''}">${dels.length}</span>`) : ''}
+            ${fold('cart', `${tile('cart', 'purple', 'sm')} الطلب اللي بيتكتب دلوقتي`, (c && c.lines.length ? c.lines.map((l) => `<div class="list-item"><div class="main"><b>${l.qty} × ${esc(l.name)}</b>${l.variant ? ` <span class="muted">(${esc(l.variant)})</span>` : ''}${l.mods.length ? `<div class="muted" style="font-size:12.5px">${l.mods.map(esc).join(' • ')}</div>` : ''}</div><b class="num">${money(l.total)}</b></div>`).join('')
                 + `<div class="row between" style="padding-top:8px;font-weight:900"><span>الإجمالي</span><span class="num">${cur(c.total)}</span></div>` : '<div class="empty">مفيش طلب مفتوح</div>'), `<span class="pill">${live.cashier ? esc(live.cashier) : 'مفيش حد داخل'}</span>`)}
-            <div class="card">
-                <div class="row between"><h3 style="margin:0">${icon('monitor')} شاشة الكاشير</h3><button class="chip ${screenOn ? 'on' : ''}" id="scr-btn">${screenOn ? 'إيقاف' : 'شوف الشاشة'}</button></div>
-                ${screenOn ? `<img id="scr" class="screen-img" alt="" style="margin-top:10px" ${screen ? `src="data:image/jpeg;base64,${screen.jpg}"` : ''}><div class="muted" style="font-size:12px;margin-top:4px">آخر صورة: <span id="scr-at">${screen ? time(screen.at) : '…'}</span></div>` : ''}
-            </div>
-            ${fb.length ? fold('feedback', `⭐ آراء العملاء النهارده (${fb.length})`, fb.map((f) => `<div class="list-item"><span class="tno num">${f.ticketNo || ''}</span><div class="main"><b>${'⭐'.repeat(f.stars)}${f.driver ? ` <span class="muted" style="font-weight:600">• ${esc(f.driver)}</span>` : ''}</b>
-                <div class="muted" style="font-size:12.5px">${f.comment ? `"${esc(f.comment)}"` : 'من غير تعليق'} • ${time(f.at)}</div></div></div>`).join(''), `<span class="pill ${fbAvg < 3.5 ? 'red' : 'green'}">${fbAvg} ⭐</span>`) : ''}
-            ${fold('recent', `${icon('receipt')} آخر الطلبات`, orderList(live.recent))}
-            ${s ? fold('money', '💰 مصروفات ومرتجع وملغي', `<div class="list-item"><div class="main">مصروفات</div><b class="num">${money(s.expensesTotal)}</b></div><div class="list-item"><div class="main">مرتجع</div><b class="num">${money(s.refundsTotal || 0)}</b></div><div class="list-item"><div class="main">ملغي</div><b class="num">${s.voidCount}</b></div><div class="list-item"><div class="main">لسه متحصّلش</div><b class="num">${money(s.unpaidTotal)}</b></div>`) : ''}
-            ${(live.alerts || []).length ? fold('alerts', `🔔 آخر التنبيهات (${live.alerts.length})`, live.alerts.slice(0, 8).map((a) => `<div class="list-item"><div class="main"><b>${{ red: '🔴', orange: '🟠', info: '⚪' }[a.level] || ''} ${esc(a.title)}</b>
-                <div class="muted" style="font-size:12.5px">${esc(a.lines.filter(Boolean)[0] || '')} • ${time(a.at)}</div></div></div>`).join('')) : ''}
-            ${live.today.top.length ? fold('top', `${icon('chart')} الأكثر مبيعاً النهارده`, bars(live.today.top)) : ''}`;
+            <section class="card o-screen">
+                <div class="o-h">${tile('monitor', 'navy', 'sm')}<b>شاشة الكاشير</b><button class="chip ${screenOn ? 'on' : ''}" id="scr-btn">${screenOn ? 'إيقاف' : 'شوف الشاشة'}</button></div>
+                ${screenOn ? `<img id="scr" class="screen-img" alt="" style="margin-top:10px" ${screen ? `src="data:image/jpeg;base64,${screen.jpg}"` : ''}><div class="muted" style="font-size:12px;margin-top:4px">آخر صورة: <span id="scr-at">${screen ? time(screen.at) : '…'}</span> • دوس على الصورة تكبر</div>` : ''}
+            </section>
+            ${fb.length ? fold('feedback', `${tile('star', 'amber', 'sm')} آراء العملاء النهارده`, fb.map((f) => `<div class="list-item"><span class="tno num">${f.ticketNo || ''}</span><div class="main"><b class="stars">${'★'.repeat(f.stars)}<span>${'★'.repeat(5 - f.stars)}</span></b>${f.driver ? ` <span class="muted" style="font-weight:600">• ${esc(f.driver)}</span>` : ''}
+                <div class="muted" style="font-size:12.5px">${f.comment ? `«${esc(f.comment)}»` : 'من غير تعليق'} • ${time(f.at)}</div></div></div>`).join(''), `<span class="pill ${fbAvg < 3.5 ? 'red' : 'green'}">${fbAvg}/5</span>`) : ''}
+            ${fold('recent', `${tile('receipt', 'orange', 'sm')} آخر الطلبات`, orderList(live.recent))}
+            ${s ? fold('money', `${tile('coins', 'green', 'sm')} مصروفات ومرتجع وملغي`, `<div class="list-item"><div class="main">مصروفات</div><b class="num">${money(s.expensesTotal)}</b></div><div class="list-item"><div class="main">مرتجع</div><b class="num">${money(s.refundsTotal || 0)}</b></div><div class="list-item"><div class="main">ملغي</div><b class="num">${s.voidCount}</b></div><div class="list-item"><div class="main">لسه متحصّلش</div><b class="num">${money(s.unpaidTotal)}</b></div>`) : ''}
+            ${(live.alerts || []).length ? fold('alerts', `${tile('bell', 'red', 'sm')} آخر التنبيهات`, live.alerts.slice(0, 8).map((a) => `<div class="list-item"><i class="lvl ${a.level}"></i><div class="main"><b>${esc(a.title)}</b>
+                <div class="muted" style="font-size:12.5px">${esc(a.lines.filter(Boolean)[0] || '')} • ${time(a.at)}</div></div></div>`).join(''), `<span class="pill">${live.alerts.length}</span>`) : ''}
+            ${live.today.top.length ? fold('top', `${tile('flame', 'red', 'sm')} الأكثر مبيعاً النهارده`, bars(live.today.top)) : ''}`;
         FX.count(m);
         FX.tilt(m);
         bindFolds(m);
-        m.querySelectorAll('.todo[data-tab]').forEach((b) => { b.onclick = () => { FX.haptic(); go(b.dataset.tab); }; });
+        m.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { FX.haptic(); go(b.dataset.tab); }; });
         $('#scr-btn').onclick = () => { screenOn = !screenOn; screenBig = false; drawLive(); watch(); };
         const img = $('#scr');
         if (img) {
@@ -485,7 +506,7 @@
     let sending = false;
 
     function driverShell() {
-        $('#app').innerHTML = `<header class="top"><h1>🛵 ${esc(link.driverName || 'المندوب')}</h1><span id="status"></span>
+        $('#app').innerHTML = `<header class="top"><span class="brand-logo">${esc((link.shop || 'م').trim().charAt(0))}</span><h1>${esc(link.shop || 'المحل')}</h1><span id="status"></span>
             <button id="out" aria-label="خروج">${icon('logout')}</button></header><main id="main"><div class="card empty">بيحمّل…</div></main>`;
         $('#out').onclick = () => { if (confirm('تفصل الموبايل ده؟ هتحتاج تربطه تاني من الكمبيوتر.')) send({ t: 'bye' }).finally(() => setTimeout(() => forget(), 300)); };
         // Last known list kept on the phone, so a reload with no signal still shows his orders.
@@ -533,7 +554,7 @@
         const m = $('#main');
         if (!m || link.role !== 'driver') return;
         const q = loadQ();
-        if (!dHome) { m._html = ''; m.innerHTML = '<div class="card empty">مستني المحل…</div>'; return; }
+        if (!dHome) { m._html = ''; m.innerHTML = `<div class="dv-wait">${Scenes.scooter({ moving: false, bubble: true })}<b>مستني المحل…</b></div>`; return; }
         const pendingIds = new Set(q.map((x) => x.orderId));
         const open = dHome.open.filter((o) => !pendingIds.has(o.id));
         const mo = dHome.money;
@@ -542,51 +563,65 @@
         const settled = mo && mo.settled;
         const state = !dr.active ? ['off', 'حسابك متوقف — كلّم المحل']
             : !dHome.shiftOpen ? ['off', 'مفيش وردية شغالة دلوقتي']
-            : settled ? ['done', 'اتحاسبت ✓']
-            : open.length ? ['busy', `في الطريق • ${open.length} طلب`] : ['free', 'متاح — مستني طلب'];
+                : settled ? ['done', 'اتحاسبت ✓']
+                    : open.length ? ['busy', `في الطريق • ${open.length} طلب`] : ['free', 'متاح — مستني طلب'];
+        const scene = state[0] === 'off' ? Scenes.scooter({ moving: false, sleep: true, initial: dHome.shop || link.shop })
+            : state[0] === 'done' ? Scenes.money()
+                : state[0] === 'busy' ? Scenes.scooter({ moving: true, initial: dHome.shop || link.shop })
+                    : Scenes.scooter({ moving: false, bubble: true, initial: dHome.shop || link.shop });
         const owe = mo ? mo.toHand : 0;
+        const delivered = dHome.done.filter((o) => o.status === 'delivered').length;
+        const returned = dHome.done.length - delivered;
         const html = `
-            <section class="d-hero">
-                <div class="d-top"><div class="d-ava">${esc(first)}</div>
-                    <div style="flex:1;min-width:0"><div class="d-hi">أهلاً ${esc(dr.name || '')} 👋</div><div class="d-state ${state[0]}"><i></i>${state[1]}</div></div></div>
-                <div class="d-earn">
-                    <div><div class="l">كسبت النهارده</div><div class="v">${N('earn', dHome.earnedToday || 0)} <small>ج.م</small></div><div class="s">${esc(dr.payRule || '')}</div></div>
-                    <div class="d-sep"></div>
-                    <div><div class="l">${settled ? 'سلّمت للمحل' : owe < 0 ? 'المحل هيدفعلك' : 'هتسلّم للمحل'}</div><div class="v">${N('owe', settled ? settled.handed : Math.abs(owe))} <small>ج.م</small></div><div class="s">${settled ? `الساعة ${time(settled.at)}` : 'لحد آخر طلب'}</div></div>
+            <section class="dv-hero ${state[0]}">
+                <div class="dv-bar"><div class="dv-ava">${esc(first)}</div>
+                    <div class="dv-who"><div class="dv-hi">أهلاً ${esc(dr.name || '')}</div><div class="d-state ${state[0]}"><i></i>${state[1]}</div></div></div>
+                <div class="dv-stage"><div class="tilt3d">${scene}</div></div>
+                <div class="dv-stats">
+                    <div class="dv-stat">${tile('coins', 'amber', 'sm')}<div><small>كسبت النهارده</small><b>${N('earn', dHome.earnedToday || 0)}<i>ج.م</i></b><em>${esc(dr.payRule || '')}</em></div></div>
+                    <div class="dv-stat">${tile(settled ? 'check' : 'wallet', settled ? 'green' : 'orange', 'sm')}<div><small>${settled ? 'سلّمت للمحل' : owe < 0 ? 'المحل هيدفعلك' : 'هتسلّم للمحل'}</small><b>${N('owe', settled ? settled.handed : Math.abs(owe))}<i>ج.م</i></b><em>${settled ? `الساعة ${time(settled.at)}` : 'لحد آخر طلب'}</em></div></div>
                 </div>
             </section>
-            ${q.length ? `<div class="card d-note amber">⏳ ${q.length} عملية مستنية النت — هتتبعت لوحدها</div>` : ''}
-            ${settled ? `<div class="card d-note green"><b>الوردية شغالة، بس إنت اتحاسبت خلاص ✓</b><div>مش هيجيلك طلبات تاني لحد الوردية الجاية. شكراً على مجهودك النهارده 🙏</div></div>` : ''}
-            ${mo && !settled ? `<div class="card d-break"><h3>حسابك في الوردية دي</h3>
-                <div class="row between"><span>العهدة (الفكة)</span><b class="num">${money(mo.float)}</b></div>
-                <div class="row between"><span>+ كاش حصّلته (${mo.delivered} طلب)</span><b class="num">${money(mo.cashCollected)}</b></div>
-                ${mo.otherCollected ? `<div class="row between muted"><span>(إلكتروني ${money(mo.otherCollected)} — مش معاك)</span><span></span></div>` : ''}
-                <div class="row between"><span>− مستحقاتك</span><b class="num">${money(mo.pay || 0)}</b></div>
-                <div class="row between tot"><span>${owe < 0 ? 'المحل هيدفعلك' : 'هتسلّم'}</span><b class="num">${cur(Math.abs(owe))}</b></div></div>` : ''}
-            <h3 class="d-h">معاك دلوقتي <span class="pill">${open.length}</span></h3>
-            ${open.length ? open.map((o) => `<article class="card d-order">
-                <div class="row between"><b class="d-no">طلب #${o.ticketNo}</b>${o.toCollect ? `<span class="d-cash">حصّل ${money(o.toCollect)} ج.م</span>` : '<span class="pill green">مدفوع</span>'}</div>
-                <div class="d-steps"><span class="on">اتجهز</span><span class="on">خرج معاك</span><span>اتسلّم</span></div>
-                <div class="d-cust"><b>${esc(o.customer.name || 'العميل')}</b><div class="muted">${o.area ? `<b>${esc(o.area)}</b> — ` : ''}${esc(o.customer.address || '')}</div></div>
-                <div class="d-items">${o.items.map((l) => `${l.qty} × ${esc(l.name)}${l.variant ? ` (${esc(l.variant)})` : ''}`).join('، ')}</div>
-                ${o.note ? `<div class="d-warn">${esc(o.note)}</div>` : ''}
-                <div class="d-actions">
-                    <a class="btn" href="${esc(mapUrl(o))}" target="_blank" rel="noopener">📍 الخريطة</a>
-                    ${o.customer.phone ? `<a class="btn" href="tel:${esc(o.customer.phone)}">📞 اتصل</a>` : ''}</div>
-                <div class="d-actions">
-                    <button class="btn primary big" data-done="${esc(o.id)}">✅ اتسلّم</button>
-                    <button class="btn danger" data-ret="${esc(o.id)}">↩️ مرتجع</button></div></article>`).join('')
-                : `<div class="card d-empty"><div class="d-scooter">🛵</div><b>${settled ? 'خلصت شغلك النهارده' : 'مفيش طلبات معاك'}</b><div class="muted">${settled || !dHome.shiftOpen ? '' : 'أول ما الكاشير يديك طلب هيظهر هنا'}</div></div>`}
-            ${dHome.done.length ? `<h3 class="d-h">خلّصتها النهارده <span class="pill">${dHome.done.length}</span></h3><div class="card d-done">${dHome.done.map((o) => `<div class="d-row">
-                <span class="d-ic ${o.status === 'delivered' ? 'ok' : 'bad'}">${o.status === 'delivered' ? '✓' : '↩'}</span>
+            <div class="dv-mini">
+                <div>${tile('scooter', 'navy', 'sm')}<b class="num">${open.length}</b><small>معاك</small></div>
+                <div>${tile('bag', 'green', 'sm')}<b class="num">${delivered}</b><small>اتسلّم</small></div>
+                <div>${tile('undo', returned ? 'red' : 'gray', 'sm')}<b class="num">${returned}</b><small>مرتجع</small></div>
+            </div>
+            ${q.length ? `<div class="card dv-note amber">${tile('clock', 'amber', 'sm')}<div><b>${q.length} عملية مستنية النت</b><small>هتتبعت للمحل لوحدها أول ما النت يرجع</small></div></div>` : ''}
+            ${settled ? `<div class="card dv-note green">${tile('check', 'green', 'sm')}<div><b>الوردية شغالة، بس إنت اتحاسبت خلاص</b><small>مش هيجيلك طلبات تاني لحد الوردية الجاية. شكراً على مجهودك النهارده 🙏</small></div></div>` : ''}
+            ${mo && !settled ? `<section class="card dv-ledger"><div class="o-h">${tile('wallet', 'orange', 'sm')}<b>حسابك في الوردية دي</b></div>
+                <div class="lg-row"><span>${I('wallet')}العهدة (الفكة)</span><b class="num">${money(mo.float)}</b></div>
+                <div class="lg-row plus"><span>${I('coins')}كاش حصّلته (${mo.delivered} طلب)</span><b class="num">+ ${money(mo.cashCollected)}</b></div>
+                ${mo.otherCollected ? `<div class="lg-row muted"><span>${I('phone')}إلكتروني (مش معاك)</span><b class="num">${money(mo.otherCollected)}</b></div>` : ''}
+                <div class="lg-row minus"><span>${I('star')}مستحقاتك</span><b class="num">− ${money(mo.pay || 0)}</b></div>
+                <div class="lg-tot"><span>${owe < 0 ? 'المحل هيدفعلك' : 'هتسلّم للمحل'}</span><b class="num">${cur(Math.abs(owe))}</b></div></section>` : ''}
+            <h3 class="dv-h">معاك دلوقتي <span class="o-count">${open.length}</span></h3>
+            ${open.length ? open.map((o) => `<article class="card dv-order">
+                <div class="dv-o-top"><div class="dv-no"><small>طلب</small><b class="num">${o.ticketNo}</b></div>
+                    <div class="dv-cust"><b>${esc(o.customer.name || 'العميل')}</b><span>${I('pin')}${o.area ? `${esc(o.area)} — ` : ''}${esc(o.customer.address || '')}</span></div></div>
+                <div class="dv-money ${o.toCollect ? '' : 'paid'}">${o.toCollect ? `${tile('coins', 'amber', 'sm')}<span>حصّل من العميل</span><b class="num">${money(o.toCollect)} <i>ج.م</i></b>` : `${tile('check', 'green', 'sm')}<span>مدفوع — متاخدش فلوس</span>`}</div>
+                <div class="dv-track"><span class="done">${I('pot')}</span><i class="on"></i><span class="now">${I('scooter')}</span><i></i><span>${I('bag')}</span></div>
+                <div class="dv-items">${o.items.map((l) => `<span><b>${l.qty}×</b> ${esc(l.name)}${l.variant ? ` <small>${esc(l.variant)}</small>` : ''}</span>`).join('')}</div>
+                ${o.note ? `<div class="dv-warn">${I('alert')}${esc(o.note)}</div>` : ''}
+                <div class="dv-quick">
+                    <a href="${esc(mapUrl(o))}" target="_blank" rel="noopener">${tile('map', 'blue', 'sm')}<span>الخريطة</span></a>
+                    ${o.customer.phone ? `<a href="tel:${esc(o.customer.phone)}">${tile('phone', 'green', 'sm')}<span>اتصل</span></a>` : ''}
+                    <button data-ret="${esc(o.id)}">${tile('undo', 'red', 'sm')}<span>مرتجع</span></button></div>
+                <button class="btn go" data-done="${esc(o.id)}">${I('check')}<span>اتسلّم${o.toCollect ? ` وحصّلت ${money(o.toCollect)}` : ''}</span></button></article>`).join('')
+            : `<div class="card dv-empty"><div class="dv-empty-sc">${settled ? Scenes.bag(false) : Scenes.scooter({ moving: false, bubble: !settled && dHome.shiftOpen, sleep: !dHome.shiftOpen, initial: dHome.shop || link.shop })}</div><b>${settled ? 'خلصت شغلك النهارده' : 'مفيش طلبات معاك'}</b><small>${settled || !dHome.shiftOpen ? '' : 'أول ما الكاشير يديك طلب هيظهر هنا، وهيهزّ الموبايل'}</small></div>`}
+            ${dHome.done.length ? `<h3 class="dv-h">خلّصتها النهارده <span class="o-count">${dHome.done.length}</span></h3><section class="card dv-done">${dHome.done.map((o) => `<div class="d-row">
+                ${tile(o.status === 'delivered' ? 'check' : 'undo', o.status === 'delivered' ? 'green' : 'red', 'sm')}
                 <div class="main"><b>طلب #${o.ticketNo}</b><div class="muted">${time(o.doneAt)}${o.status === 'delivered' ? ` • حصّلت ${money(o.collected)}${o.method !== 'cash' ? ` (${METHOD[o.method] || o.method})` : ''}` : ` • ${esc(o.reason)}`}</div></div>
-                <div class="d-right">${o.earn ? `<span class="d-plus">+${money(o.earn)}</span>` : ''}${o.balance != null ? `<div class="muted">معاك ${money(o.balance)}</div>` : ''}</div></div>`).join('')}</div>` : ''}`;
+                <div class="d-right">${o.earn ? `<span class="d-plus">+${money(o.earn)}</span>` : ''}${o.balance != null ? `<div class="muted">معاك ${money(o.balance)}</div>` : ''}</div></div>`).join('')}</section>` : ''}`;
         if (m._html === html) return; // unchanged: don't swap buttons under the driver's finger
         const firstPaint = !m._html;
+        const grew = m._open != null && open.length > m._open;
+        m._open = open.length;
         m._html = html;
         m.innerHTML = html;
         FX.count(m);
         if (firstPaint) FX.enter(m);
+        if (grew) FX.haptic([30, 60, 30]); // a new order came to him
         m.querySelectorAll('[data-done]').forEach((b) => { b.onclick = () => doneSheet(open.find((o) => o.id === b.dataset.done)); });
         m.querySelectorAll('[data-ret]').forEach((b) => { b.onclick = () => returnSheet(open.find((o) => o.id === b.dataset.ret)); });
     }

@@ -17,7 +17,6 @@ html, body { background: var(--bg); color: var(--ink); font-family: 'Cairo', sys
 body.has-dock { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
 main { max-width: 480px; margin: 0 auto; min-height: 100vh; position: relative; }
 .num { font-variant-numeric: tabular-nums; }
-.i { width: 20px; height: 20px; flex: none; display: block; }
 
 /* ---------------------------------------------------------------- hero */
 .hero { position: relative; overflow: hidden; color: #fff; padding: calc(14px + env(safe-area-inset-top)) 18px 70px; isolation: isolate;
@@ -41,48 +40,9 @@ main { max-width: 480px; margin: 0 auto; min-height: 100vh; position: relative; 
 .stage { perspective: 700px; margin: 10px -6px 6px; display: grid; place-items: center; min-height: 160px; }
 .tilt { width: 100%; max-width: 340px; transform-style: preserve-3d; transition: transform .25s var(--ease); animation: enter .7s var(--ease) both; }
 @keyframes enter { from { opacity: 0; transform: translateY(18px) scale(.92); } }
-.scene { width: 100%; height: auto; display: block; overflow: visible; filter: drop-shadow(0 14px 18px rgba(60,20,0,.22)); }
 .title { text-align: center; margin-top: 2px; animation: enter .6s .1s var(--ease) both; }
 .title h1 { font-size: 25px; font-weight: 900; letter-spacing: -.3px; line-height: 1.25; text-shadow: 0 2px 12px rgba(0,0,0,.12); }
 .title p { font-size: 14.5px; opacity: .92; margin-top: 2px; font-weight: 600; }
-
-/* scene motion */
-.s-out .scoot { animation: bob .42s ease-in-out infinite alternate; }
-.s-out .spin { transform-box: fill-box; transform-origin: center; animation: spin .45s linear infinite; }
-.s-out .lane { animation: lane .5s linear infinite; }
-.s-out .far .city { animation: city 16s linear infinite; }
-.s-out .near .city { animation: city 8s linear infinite; }
-.s-out .speed path { animation: speed .6s ease-in infinite; }
-.s-out .speed path:nth-child(2) { animation-delay: .2s; } .s-out .speed path:nth-child(3) { animation-delay: .4s; }
-.s-out .beam { animation: beam 1.2s ease-in-out infinite alternate; }
-@keyframes bob { to { transform: translateY(-2.5px); } }
-@keyframes spin { to { transform: rotate(-360deg); } }
-@keyframes lane { to { stroke-dashoffset: 38; } }
-@keyframes city { from { transform: translateX(-320px); } to { transform: translateX(0); } }
-@keyframes speed { from { transform: translateX(-14px); opacity: 0; } 40% { opacity: .8; } to { transform: translateX(26px); opacity: 0; } }
-@keyframes beam { to { opacity: .45; } }
-.s-accepted .flames path { transform-box: fill-box; transform-origin: 50% 100%; animation: flame .5s ease-in-out infinite alternate; animation-delay: var(--d); }
-.s-accepted .steam path { stroke-dasharray: 60; animation: steam 2.1s ease-out infinite; animation-delay: var(--d); opacity: 0; }
-.s-accepted .food { animation: toss 1.6s var(--ease) infinite; }
-.s-accepted .pan { animation: shake 1.6s ease-in-out infinite; transform-origin: 160px 130px; }
-@keyframes flame { from { transform: scaleY(.82) scaleX(1.06); } to { transform: scaleY(1.12) scaleX(.94); } }
-@keyframes steam { 0% { transform: translateY(10px); opacity: 0; stroke-dashoffset: 60; } 30% { opacity: .75; } 100% { transform: translateY(-26px); opacity: 0; stroke-dashoffset: 0; } }
-@keyframes toss { 0%, 55%, 100% { transform: translateY(0); } 70% { transform: translateY(-16px); } }
-@keyframes shake { 0%, 50%, 100% { transform: rotate(0); } 60% { transform: rotate(-2deg); } 75% { transform: rotate(1.5deg); } }
-.s-new .paper { animation: float 3s ease-in-out infinite; }
-.s-new .shd { animation: shd 3s ease-in-out infinite; transform-origin: 160px 184px; }
-.s-new .badge { transform-origin: 212px 40px; animation: popin .6s .3s cubic-bezier(.3,1.7,.5,1) both; }
-.s-new .ring { transform-box: fill-box; transform-origin: center; animation: ring 1.8s 1s ease-out infinite; }
-.spark path { transform-box: fill-box; transform-origin: center; animation: twinkle 1.8s ease-in-out infinite; animation-delay: var(--d); }
-@keyframes float { 50% { transform: translateY(-8px) rotate(-1deg); } }
-@keyframes shd { 50% { transform: scale(.85); opacity: .7; } }
-@keyframes popin { from { transform: scale(0); } }
-@keyframes ring { from { transform: scale(1); opacity: .8; } to { transform: scale(1.7); opacity: 0; } }
-@keyframes twinkle { 0%, 100% { transform: scale(.4); opacity: .3; } 50% { transform: scale(1); opacity: 1; } }
-.s-delivered .bag, .s-rejected .bag, .s-returned .bag { transform-origin: 170px 180px; animation: land .8s cubic-bezier(.3,1.5,.5,1) both; }
-.confetti rect { transform-box: fill-box; transform-origin: center; animation: fall 2.6s linear infinite; animation-delay: var(--d); }
-@keyframes land { from { transform: translateY(-40px) scale(.8); opacity: 0; } }
-@keyframes fall { from { transform: translate(0, 0) rotate(0); opacity: 1; } to { transform: translate(var(--x), 210px) rotate(540deg); opacity: .2; } }
 
 /* ---------------------------------------------------------------- sheet + cards */
 .sheet { position: relative; z-index: 2; margin-top: -46px; padding: 0 14px 8px; }
