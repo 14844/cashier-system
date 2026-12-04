@@ -22,11 +22,109 @@
         clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
         monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>',
         phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+        back: '<path d="m15 18-6-6 6-6"/>',
         logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
         send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
         cart: '<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>',
     };
     const icon = (n) => `<svg class="i" viewBox="0 0 24 24">${P[n] || ''}</svg>`;
+
+    // ------------------------------------------------------------ motion (light: CSS + a little JS)
+    // Everything is skipped when the phone asks for less motion.
+    const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const FX = {
+        prev: {},
+        haptic(ms = 8) { try { if (!calm && navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* ignore */ } },
+        /** Cards slide in one after another — only when a tab opens, never on live refreshes. */
+        enter(root) {
+            if (calm || !root) return;
+            [...root.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 8)));
+            root.classList.remove('enter'); void root.offsetWidth; root.classList.add('enter');
+            clearTimeout(FX.et); FX.et = setTimeout(() => root.classList.remove('enter'), 900);
+        },
+        /** Numbers count from their last value to the new one. <span data-k="key" data-n="123"> */
+        count(root) {
+            root.querySelectorAll('[data-k]').forEach((el) => {
+                const k = el.dataset.k;
+                const to = Number(el.dataset.n) || 0;
+                const from = k in FX.prev ? FX.prev[k] : (calm ? to : 0);
+                FX.prev[k] = to;
+                if (from === to || calm) { el.textContent = money(to); return; }
+                const t0 = performance.now();
+                const step = (t) => {
+                    const p = Math.min(1, (t - t0) / 700);
+                    const e = 1 - Math.pow(1 - p, 3);
+                    el.textContent = money(Math.round((from + (to - from) * e) * (to % 1 ? 100 : 1)) / (to % 1 ? 100 : 1));
+                    if (p < 1 && document.body.contains(el)) requestAnimationFrame(step);
+                };
+                requestAnimationFrame(step);
+            });
+        },
+        /** Gentle 3D tilt that follows the finger on .tilt cards. */
+        tilt(root) {
+            if (calm) return;
+            root.querySelectorAll('.tilt').forEach((c) => {
+                c.onpointermove = (e) => {
+                    const r = c.getBoundingClientRect();
+                    const x = (e.clientX - r.left) / r.width - 0.5;
+                    const y = (e.clientY - r.top) / r.height - 0.5;
+                    c.style.transform = `perspective(700px) rotateY(${x * 10}deg) rotateX(${-y * 10}deg) translateZ(0)`;
+                    c.style.setProperty('--gx', `${(x + 0.5) * 100}%`); c.style.setProperty('--gy', `${(y + 0.5) * 100}%`);
+                };
+                c.onpointerleave = c.onpointerup = c.onpointercancel = () => { c.style.transform = ''; };
+            });
+        },
+        /** Big animated tick after a driver confirms a delivery. */
+        success(text) {
+            const d = document.createElement('div');
+            d.className = 'success-pop';
+            d.innerHTML = `<div class="tick"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M14 27l8 8 16-17"/></svg></div><b>${esc(text)}</b>`;
+            document.body.appendChild(d);
+            FX.haptic([12, 40, 18]);
+            setTimeout(() => d.classList.add('out'), 1100);
+            setTimeout(() => d.remove(), 1500);
+        },
+        /** Pull down at the top to refresh. */
+        pull(onRefresh) {
+            if (FX.pullOn) return;
+            FX.pullOn = true;
+            const ind = document.createElement('div');
+            ind.id = 'ptr'; ind.innerHTML = '<svg viewBox="0 0 24 24" class="i"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>';
+            document.body.appendChild(ind);
+            let y0 = null; let dy = 0;
+            addEventListener('touchstart', (e) => { y0 = window.scrollY <= 0 && !$('#sheet').innerHTML ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+            addEventListener('touchmove', (e) => {
+                if (y0 == null) return;
+                dy = Math.max(0, e.touches[0].clientY - y0);
+                ind.style.transform = `translate(-50%, ${Math.min(dy, 90) - 50}px) rotate(${dy * 3}deg)`;
+                ind.style.opacity = Math.min(1, dy / 70);
+            }, { passive: true });
+            addEventListener('touchend', () => {
+                if (y0 == null) return;
+                if (dy > 70) { FX.haptic(); ind.classList.add('spin'); onRefresh(); setTimeout(() => ind.classList.remove('spin'), 700); }
+                ind.style.transform = ''; ind.style.opacity = 0; y0 = null;
+            });
+        },
+        /** The sliding highlight behind the active tab. */
+        tabs() {
+            const bar = $('.tabs'); const on = bar && bar.querySelector('.on'); const ind = bar && bar.querySelector('.ind');
+            if (!on || !ind) return;
+            ind.style.width = `${on.offsetWidth - 12}px`;
+            ind.style.transform = `translateX(${on.offsetLeft + 6}px)`;
+        },
+    };
+    const N = (k, n) => `<span class="num" data-k="${k}" data-n="${Number(n) || 0}">${money(k in FX.prev ? FX.prev[k] : 0)}</span>`;
+    const openFolds = new Set(JSON.parse(localStorage.getItem('cashier-folds') || '[]'));
+    const fold = (id, title, body, badge = '') => `<details class="card fold" data-fold="${id}" ${openFolds.has(id) ? 'open' : ''}><summary><span>${title}</span>${badge}<svg class="i chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary><div class="fold-b">${body}</div></details>`;
+    function bindFolds(root) {
+        root.querySelectorAll('[data-fold]').forEach((d) => {
+            d.ontoggle = () => {
+                if (d.open) openFolds.add(d.dataset.fold); else openFolds.delete(d.dataset.fold);
+                try { localStorage.setItem('cashier-folds', JSON.stringify([...openFolds])); } catch (e) { /* ignore */ }
+            };
+        });
+    }
+    const skeleton = () => `<div class="sk hero-sk"></div><div class="kpis"><div class="sk"></div><div class="sk"></div></div><div class="sk" style="height:120px"></div>`;
 
     const STORE = 'cashier-remote-v1';
     let link = null;
@@ -156,8 +254,9 @@
                 const r = pending.get(m.id);
                 if (r) { pending.delete(m.id); m.ok ? r.resolve(m.data) : r.reject(new Error(m.error || 'خطأ')); }
             } else if (m.t === 'live') {
+                const first = !live;
                 live = m.data; liveAt = Date.now(); drawTop();
-                if (tab === 'live') drawLive();
+                if (tab === 'live') { drawLive(); if (first) FX.enter($('#main')); }
             } else if (m.t === 'screen') {
                 screen = m; const img = $('#scr'); if (img) img.src = `data:image/jpeg;base64,${m.jpg}`;
                 const at = $('#scr-at'); if (at) at.textContent = time(m.at);
@@ -196,9 +295,11 @@
         $('#app').innerHTML = `<header class="top"><h1 id="shop">${esc(link.shop || 'المحل')}</h1><span id="status"></span>
             <button id="out" aria-label="خروج">${icon('logout')}</button></header>
             <main id="main"></main>
-            <nav class="tabs">${[['live', 'مباشر', 'live'], ['orders', 'الطلبات', 'receipt'], ['telegram', 'تليجرام', 'send'], ['reports', 'التقارير', 'chart'], ['shifts', 'الورديات', 'clock']]
-                .map(([id, l, i]) => `<button data-tab="${id}" class="${tab === id ? 'on' : ''}">${icon(i)}${l}</button>`).join('')}</nav>`;
-        $('.tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
+            <nav class="tabs"><span class="ind"></span>${[['live', 'الرئيسية', 'live'], ['orders', 'الطلبات', 'receipt'], ['telegram', 'تليجرام', 'send'], ['reports', 'التقارير', 'chart'], ['shifts', 'الورديات', 'clock']]
+                .map(([id, l, i]) => `<button data-tab="${id}" class="${tab === id ? 'on' : ''}">${icon(i)}<span>${l}</span></button>`).join('')}</nav>`;
+        $('.tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { FX.haptic(); go(b.dataset.tab); } };
+        window.addEventListener('resize', FX.tabs);
+        FX.pull(() => { FX.prev = {}; go(tab); });
         $('#out').onclick = () => {
             if (!confirm('تفصل الموبايل ده عن المحل؟ هتحتاج تربطه تاني من الكمبيوتر.')) return;
             send({ t: 'bye' }).finally(() => setTimeout(() => forget(), 300));
@@ -243,44 +344,66 @@
         tab = t;
         document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
         window.scrollTo(0, 0);
+        FX.tabs();
         ({ live: drawLive, orders: drawOrders, telegram: drawTelegram, reports: drawReports, shifts: drawShifts })[t]();
+        FX.enter($('#main'));
         watch();
     }
 
     // ------------------------------------------------------------ live
     function drawLive() {
         const m = $('#main');
-        if (!live) { m.innerHTML = '<div class="card empty">مستني بيانات من الكمبيوتر…</div>'; return; }
+        if (!live) { m.innerHTML = skeleton(); return; }
         const s = live.shift;
         const c = live.cart;
+        const mins = (t) => Math.round((Date.now() - new Date(t)) / 60000);
+        const dels = live.deliveries || [];
+        const late = dels.filter((d) => d.status === 'out' && mins(d.outAt) >= 45);
+        const tgNew = (live.telegram || []).filter((x) => x.status === 'new').length;
+        const reds = (live.alerts || []).filter((a) => a.level === 'red' && Date.now() - new Date(a.at) < 3 * 3600000);
+        const leaks = s && s.unhanded ? s.unhanded.filter((u) => u.settled) : [];
+        // Only what needs the owner now — the rest is folded below.
+        const todo = [
+            live.clockProblem && ['red', 'ساعة الكمبيوتر غلط والبيع واقف لحد ما تتظبط', ''],
+            !s && ['amber', 'مفيش وردية مفتوحة دلوقتي', ''],
+            tgNew && ['amber', `${tgNew} طلب تليجرام مستني الكاشير يبدأه`, 'telegram'],
+            late.length && ['red', `${late.length} دليفري متأخر (أكتر من 45 دقيقة)`, ''],
+            ...leaks.map((u) => ['red', `${esc(u.name)} معاه ${money(u.amount)} ج.م بعد ما اتحاسب`, '']),
+            ...reds.slice(0, 3).map((a) => ['red', esc(a.title), '']),
+        ].filter(Boolean);
+        const outNow = dels.filter((d) => d.status === 'out').length;
         m.innerHTML = `
-            ${live.clockProblem ? '<div class="card" style="background:var(--red-soft);color:var(--red);font-weight:800">ساعة الكمبيوتر غلط والبيع واقف لحد ما تتظبط</div>' : ''}
-            ${(live.telegram || []).some((x) => x.status === 'new') ? `<div class="card" style="background:var(--amber-soft);color:var(--amber);font-weight:800" id="tg-alert">${icon('send')} فيه ${live.telegram.filter((x) => x.status === 'new').length} طلب تليجرام مستني الكاشير يبدأه</div>` : ''}
-            <div class="kpis">
-                <div class="kpi accent"><div class="l">مبيعات الوردية</div><div class="v num">${s ? cur(s.sales) : '—'}</div><div class="s">${s ? `${s.ordersCount} طلب` : 'الوردية مقفولة'}</div></div>
-                <div class="kpi"><div class="l">المفروض في الدرج</div><div class="v num">${s ? cur(s.expectedCash) : '—'}</div><div class="s">${s ? `بداية ${money(s.openingCash)}` : ''}</div></div>
-                <div class="kpi"><div class="l">مبيعات النهارده</div><div class="v num">${cur(live.today.sales)}</div><div class="s">${live.today.orders} طلب</div></div>
-                <div class="kpi"><div class="l">مصروفات / مرتجع</div><div class="v num">${s ? cur(s.expensesTotal + (s.refundsTotal || 0)) : '—'}</div><div class="s">${s ? `ملغي ${s.voidCount} • لم يُحصّل ${money(s.unpaidTotal)}` : ''}</div></div>
+            <div class="hero tilt">
+                <div class="hero-l">${s ? `مبيعات الوردية • ${s.ordersCount} طلب` : 'مبيعات النهارده'}</div>
+                <div class="hero-v">${N('hero', s ? s.sales : live.today.sales)} <small>ج.م</small></div>
+                <div class="hero-s">${s ? `النهارده كله ${money(live.today.sales)} • ${live.today.orders} طلب` : `${live.today.orders} طلب`}</div>
             </div>
+            <div class="kpis">
+                <div class="kpi"><div class="l">المفروض في الدرج</div><div class="v">${s ? N('drawer', s.expectedCash) : '—'}</div><div class="s">${s ? `بداية ${money(s.openingCash)}` : 'الوردية مقفولة'}</div></div>
+                <div class="kpi"><div class="l">مع المناديب</div><div class="v">${s ? N('drv', (s.driverCash || 0) + (s.driverFloats || 0) - (s.driverHanded || 0)) : '—'}</div><div class="s">${outNow ? `${outNow} طلب في الطريق` : 'مفيش طلبات بره'}</div></div>
+            </div>
+            <div class="card attn ${todo.length ? '' : 'ok'}">
+                <h3>${todo.length ? '⚡ محتاج انتباهك' : '✅ كله تمام'}</h3>
+                ${todo.length ? todo.map(([lv, t, to]) => `<${to ? `button data-tab="${to}"` : 'div'} class="todo"><i class="dot ${lv}"></i><span>${t}</span>${to ? icon('back') : ''}</${to ? 'button' : 'div'}>`).join('') : '<div class="muted" style="font-weight:600">مفيش حاجة مستنياك دلوقتي</div>'}
+            </div>
+            ${dels.length ? fold('del', `🛵 الدليفري دلوقتي (${dels.length})`, dels.map((d) => `<div class="list-item"><span class="tno num">${d.ticketNo}</span><div class="main"><b>${d.status === 'out' ? `مع ${esc(d.driverName)}` : 'مستني مندوب'}</b>
+                <div class="muted" style="font-size:12.5px">${esc(d.area || (d.customer && d.customer.address) || '')}${d.status === 'out' ? ` • من ${mins(d.outAt)} د` : ''}</div></div>
+                ${late.includes(d) ? '<span class="pill red" style="height:20px;font-size:11px">متأخر</span>' : ''}<b class="num">${money(d.total)}</b></div>`).join(''), late.length ? '<span class="pill red">متأخر</span>' : '') : ''}
+            ${fold('cart', `${icon('cart')} الطلب اللي بيتكتب دلوقتي`, (c && c.lines.length ? c.lines.map((l) => `<div class="list-item"><div class="main"><b>${l.qty} × ${esc(l.name)}</b>${l.variant ? ` <span class="muted">(${esc(l.variant)})</span>` : ''}${l.mods.length ? `<div class="muted" style="font-size:12.5px">${l.mods.map(esc).join(' • ')}</div>` : ''}</div><b class="num">${money(l.total)}</b></div>`).join('')
+                + `<div class="row between" style="padding-top:8px;font-weight:900"><span>الإجمالي</span><span class="num">${cur(c.total)}</span></div>` : '<div class="empty">مفيش طلب مفتوح</div>'), `<span class="pill">${live.cashier ? esc(live.cashier) : 'مفيش حد داخل'}</span>`)}
             <div class="card">
                 <div class="row between"><h3 style="margin:0">${icon('monitor')} شاشة الكاشير</h3><button class="chip ${screenOn ? 'on' : ''}" id="scr-btn">${screenOn ? 'إيقاف' : 'شوف الشاشة'}</button></div>
                 ${screenOn ? `<img id="scr" class="screen-img" alt="" style="margin-top:10px" ${screen ? `src="data:image/jpeg;base64,${screen.jpg}"` : ''}><div class="muted" style="font-size:12px;margin-top:4px">آخر صورة: <span id="scr-at">${screen ? time(screen.at) : '…'}</span></div>` : ''}
             </div>
-            <div class="card">
-                <h3>${icon('cart')} الطلب اللي بيتكتب دلوقتي ${live.cashier ? `<span class="pill">${esc(live.cashier)}</span>` : '<span class="pill">مفيش حد داخل</span>'}</h3>
-                ${c && c.lines.length ? c.lines.map((l) => `<div class="list-item"><div class="main"><b>${l.qty} × ${esc(l.name)}</b>${l.variant ? ` <span class="muted">(${esc(l.variant)})</span>` : ''}${l.mods.length ? `<div class="muted" style="font-size:12.5px">${l.mods.map(esc).join(' • ')}</div>` : ''}</div><b class="num">${money(l.total)}</b></div>`).join('')
-                    + `<div class="row between" style="padding-top:8px;font-weight:900"><span>الإجمالي</span><span class="num">${cur(c.total)}</span></div>` : '<div class="empty">مفيش طلب مفتوح</div>'}
-            </div>
-            ${(live.deliveries || []).length ? `<div class="card"><h3>🛵 الدليفري دلوقتي</h3>${live.deliveries.map((d) => {
-                const late = d.status === 'out' && (Date.now() - new Date(d.outAt)) / 60000 >= 45;
-                return `<div class="list-item"><span class="tno num">${d.ticketNo}</span><div class="main"><b>${d.status === 'out' ? `مع ${esc(d.driverName)}` : 'مستني مندوب'}</b>
-                <div class="muted" style="font-size:12.5px">${esc(d.area || (d.customer && d.customer.address) || '')}${d.status === 'out' ? ` • من ${Math.round((Date.now() - new Date(d.outAt)) / 60000)} د` : ''}</div></div>
-                ${late ? '<span class="pill red" style="height:20px;font-size:11px">متأخر</span>' : ''}<b class="num">${money(d.total)}</b></div>`;
-            }).join('')}</div>` : ''}
-            ${(live.alerts || []).length ? `<div class="card"><h3>🔔 آخر التنبيهات</h3>${live.alerts.slice(0, 8).map((a) => `<div class="list-item"><div class="main"><b>${{ red: '🔴', orange: '🟠', info: '⚪' }[a.level] || ''} ${esc(a.title)}</b>
-                <div class="muted" style="font-size:12.5px">${esc(a.lines.filter(Boolean)[0] || '')} • ${time(a.at)}</div></div></div>`).join('')}</div>` : ''}
-            <div class="card"><h3>${icon('receipt')} آخر الطلبات</h3>${orderList(live.recent)}</div>
-            ${live.today.top.length ? `<div class="card"><h3>${icon('chart')} الأكثر مبيعاً النهارده</h3>${bars(live.today.top)}</div>` : ''}`;
+            ${fold('recent', `${icon('receipt')} آخر الطلبات`, orderList(live.recent))}
+            ${s ? fold('money', '💰 مصروفات ومرتجع وملغي', `<div class="list-item"><div class="main">مصروفات</div><b class="num">${money(s.expensesTotal)}</b></div><div class="list-item"><div class="main">مرتجع</div><b class="num">${money(s.refundsTotal || 0)}</b></div><div class="list-item"><div class="main">ملغي</div><b class="num">${s.voidCount}</b></div><div class="list-item"><div class="main">لسه متحصّلش</div><b class="num">${money(s.unpaidTotal)}</b></div>`) : ''}
+            ${(live.alerts || []).length ? fold('alerts', `🔔 آخر التنبيهات (${live.alerts.length})`, live.alerts.slice(0, 8).map((a) => `<div class="list-item"><div class="main"><b>${{ red: '🔴', orange: '🟠', info: '⚪' }[a.level] || ''} ${esc(a.title)}</b>
+                <div class="muted" style="font-size:12.5px">${esc(a.lines.filter(Boolean)[0] || '')} • ${time(a.at)}</div></div></div>`).join('')) : ''}
+            ${live.today.top.length ? fold('top', `${icon('chart')} الأكثر مبيعاً النهارده`, bars(live.today.top)) : ''}`;
+        FX.count(m);
+        FX.tilt(m);
+        bindFolds(m);
+        m.querySelectorAll('.todo[data-tab]').forEach((b) => { b.onclick = () => { FX.haptic(); go(b.dataset.tab); }; });
         $('#scr-btn').onclick = () => { screenOn = !screenOn; screenBig = false; drawLive(); watch(); };
         const img = $('#scr');
         if (img) {
@@ -465,7 +588,8 @@
                 if (amt && a < o.toCollect && !reason) return toast('اكتب السبب');
                 queueAction({ orderId: o.id, action: 'delivered', amount: a, method, reason });
                 close();
-                toast(rt.connected ? 'اتسجل ✅' : 'اتحفظ على الموبايل — هيتبعت للمحل أول ما النت يرجع');
+                FX.success(`طلب ${o.ticketNo} اتسلّم`);
+                if (!rt.connected) toast('اتحفظ على الموبايل — هيتبعت للمحل أول ما النت يرجع');
             };
         });
     }

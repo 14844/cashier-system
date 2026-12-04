@@ -62,14 +62,22 @@ main { padding: 14px 14px calc(env(safe-area-inset-bottom) + 86px); display: fle
 .screen-img.big { position: fixed; z-index: 40; top: 50%; left: 50%; width: 100vh; height: 100vw; max-width: none; transform: translate(-50%, -50%) rotate(90deg); object-fit: contain; background: #000; border: 0; border-radius: 0; margin: 0 !important; }
 .empty { text-align: center; color: var(--muted); font-weight: 700; padding: 24px 0; }
 
-.tabs { position: fixed; bottom: 0; left: 0; right: 0; z-index: 5; display: flex; background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-.tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 10px; font-size: 12px; font-weight: 700; color: var(--muted); }
+/* Floating tab bar with a sliding highlight */
+.tabs { position: fixed; bottom: calc(env(safe-area-inset-bottom) + 10px); left: 10px; right: 10px; max-width: 700px; margin: 0 auto; z-index: 5; display: flex; padding: 6px 0;
+    background: var(--surface); background: color-mix(in srgb, var(--surface) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
+    border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 10px 30px rgba(0,0,0,.14); }
+.tabs .ind { position: absolute; top: 6px; bottom: 6px; left: 0; width: 0; border-radius: 16px; background: var(--accent-soft); transition: transform .35s cubic-bezier(.3,1.4,.5,1), width .35s; z-index: 0; }
+.tabs button { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 6px; font-size: 11.5px; font-weight: 700; color: var(--muted); transition: color .2s, transform .15s; }
+.tabs button:active { transform: scale(.9); }
 .tabs button.on { color: var(--accent-strong); }
+.tabs button.on .i { animation: pop .35s cubic-bezier(.3,1.6,.5,1); }
 .tabs .i { width: 22px; height: 22px; }
+@keyframes pop { 40% { transform: scale(1.25) translateY(-2px); } }
 
-.sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
-.sheet { background: var(--surface); width: 100%; max-width: 720px; max-height: 88vh; overflow: auto; border-radius: 22px 22px 0 0; padding: 18px 18px calc(env(safe-area-inset-bottom) + 18px); animation: up .2s ease-out; }
-@keyframes up { from { transform: translateY(40px); opacity: 0; } }
+.sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20; display: flex; align-items: flex-end; justify-content: center; animation: fade .2s ease-out; }
+.sheet { background: var(--surface); width: 100%; max-width: 720px; max-height: 88vh; overflow: auto; border-radius: 22px 22px 0 0; padding: 18px 18px calc(env(safe-area-inset-bottom) + 18px); animation: up .38s cubic-bezier(.2,1.3,.4,1); }
+@keyframes up { from { transform: translateY(70%); } }
+@keyframes fade { from { opacity: 0; } }
 #toast { position: fixed; bottom: calc(env(safe-area-inset-bottom) + 80px); left: 16px; right: 16px; z-index: 30; display: flex; justify-content: center; pointer-events: none; }
 #toast div { background: var(--ink); color: var(--bg); padding: 12px 16px; border-radius: 14px; font-weight: 700; }
 .offline { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; text-align: center; }
@@ -80,3 +88,74 @@ main { padding: 14px 14px calc(env(safe-area-inset-bottom) + 86px); display: fle
 .pair .logo { width: 72px; height: 72px; border-radius: 22px; background: linear-gradient(145deg, var(--accent), var(--accent-strong)); display: grid; place-items: center; color: #fff; }
 .pair .logo .i { width: 38px; height: 38px; }
 .pair h1 { font-size: 26px; font-weight: 900; }
+
+/* ------------------------------------------------ app feel */
+.top { background: var(--surface); background: color-mix(in srgb, var(--surface) 85%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.card, .kpi { transition: transform .15s; }
+button.list-item:active, .kpi:active { transform: scale(.98); }
+
+/* Hero: animated gradient + soft light that follows the finger */
+.hero { position: relative; overflow: hidden; border-radius: 24px; padding: 18px 20px 16px; color: #fff; transition: transform .25s ease-out; will-change: transform;
+    background: linear-gradient(125deg, var(--accent), var(--accent-strong), #f2a65a, var(--accent)); background-size: 300% 300%; animation: flow 9s ease infinite;
+    box-shadow: 0 14px 30px -12px var(--accent-strong); }
+.hero::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at var(--gx, 30%) var(--gy, 20%), rgba(255,255,255,.28), transparent 55%); }
+.hero::before { content: ''; position: absolute; width: 180px; height: 180px; border-radius: 50%; left: -50px; bottom: -90px; background: rgba(255,255,255,.12); }
+.hero-l { font-size: 13px; font-weight: 700; opacity: .9; }
+.hero-v { font-size: 38px; font-weight: 900; letter-spacing: -1px; line-height: 1.15; margin: 4px 0; transform: translateZ(30px); }
+.hero-v small { font-size: 15px; opacity: .85; }
+.hero-s { font-size: 12.5px; font-weight: 600; opacity: .9; }
+@keyframes flow { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+
+/* Needs attention */
+.attn h3 { margin-bottom: 6px; }
+.attn.ok { background: var(--green-soft); border-color: transparent; }
+.attn.ok h3 { color: var(--green); }
+.todo { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 0; border-top: 1px dashed var(--line); font-weight: 700; text-align: start; }
+.todo:first-of-type { border-top: 0; }
+.todo span { flex: 1; }
+.todo .i { width: 18px; height: 18px; color: var(--muted); }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--amber); }
+.dot.red { background: var(--red); box-shadow: 0 0 0 0 var(--red); animation: ping 1.6s infinite; }
+@keyframes ping { 70% { box-shadow: 0 0 0 8px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+/* Folds */
+.fold { padding: 0; }
+.fold summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 14px 16px; font-weight: 800; cursor: pointer; }
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary > span:first-child { flex: 1; display: flex; align-items: center; gap: 6px; }
+.fold .chev { width: 18px; height: 18px; color: var(--muted); transition: transform .25s; }
+.fold[open] .chev { transform: rotate(180deg); }
+.fold-b { padding: 0 16px 12px; }
+.fold[open] .fold-b { animation: drop .28s ease-out; }
+@keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
+
+/* Entrance: cards rise one after another (tab change only) */
+main.enter > * { animation: rise .5s cubic-bezier(.2,1.1,.4,1) both; animation-delay: calc(var(--i, 0) * 55ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(18px) scale(.98); } }
+main.enter .bar i { animation: grow .9s cubic-bezier(.2,1,.4,1) both; animation-delay: .25s; }
+@keyframes grow { from { width: 0; } }
+
+/* Skeleton */
+.sk { height: 84px; border-radius: 16px; background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface) 50%, var(--surface-3) 75%); background-size: 200% 100%; animation: sk 1.2s linear infinite; }
+.hero-sk { height: 120px; border-radius: 24px; }
+@keyframes sk { to { background-position: -200% 0; } }
+
+/* Pull to refresh */
+#ptr { position: fixed; top: 0; left: 50%; z-index: 9; width: 40px; height: 40px; border-radius: 50%; background: var(--surface); box-shadow: 0 4px 14px rgba(0,0,0,.18); display: grid; place-items: center; color: var(--accent); opacity: 0; transform: translate(-50%, -50px); transition: transform .25s, opacity .25s; pointer-events: none; }
+#ptr.spin { opacity: 1 !important; transform: translate(-50%, 40px) !important; animation: spin .7s linear; }
+@keyframes spin { to { transform: translate(-50%, 40px) rotate(360deg); } }
+
+/* Driver: delivery confirmed */
+.success-pop { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(0,0,0,.35); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); color: #fff; font-size: 20px; animation: fade .2s; transition: opacity .35s; }
+.success-pop.out { opacity: 0; }
+.success-pop .tick { width: 110px; height: 110px; border-radius: 50%; background: var(--green); display: grid; place-items: center; animation: popin .45s cubic-bezier(.3,1.6,.5,1); box-shadow: 0 12px 40px -6px var(--green); }
+.success-pop svg { width: 70px; height: 70px; fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.success-pop circle { stroke: rgba(255,255,255,.35); stroke-dasharray: 151; stroke-dashoffset: 151; animation: draw .6s .1s forwards; }
+.success-pop path { stroke-dasharray: 40; stroke-dashoffset: 40; animation: draw .4s .35s forwards; }
+@keyframes popin { from { transform: scale(.3); opacity: 0; } }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .success-pop circle, .success-pop path { stroke-dashoffset: 0; }
+}
