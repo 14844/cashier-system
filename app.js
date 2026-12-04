@@ -370,7 +370,11 @@
             late.length && ['red', `${late.length} دليفري متأخر (أكتر من 45 دقيقة)`, ''],
             ...leaks.map((u) => ['red', `${esc(u.name)} معاه ${money(u.amount)} ج.م بعد ما اتحاسب`, '']),
             ...reds.slice(0, 3).map((a) => ['red', esc(a.title), '']),
+            ...(live.feedback || []).filter((f) => f.stars <= 2 || (f.comment && f.stars <= 3)).slice(0, 3)
+                .map((f) => ['amber', `شكوى ${'⭐'.repeat(f.stars)} — طلب ${f.ticketNo || ''}${f.comment ? `: "${esc(f.comment.slice(0, 60))}"` : ''}`, '']),
         ].filter(Boolean);
+        const fb = live.feedback || [];
+        const fbAvg = fb.length ? Math.round((fb.reduce((a, f) => a + f.stars, 0) / fb.length) * 10) / 10 : null;
         const outNow = dels.filter((d) => d.status === 'out').length;
         m.innerHTML = `
             <div class="hero tilt">
@@ -395,6 +399,8 @@
                 <div class="row between"><h3 style="margin:0">${icon('monitor')} شاشة الكاشير</h3><button class="chip ${screenOn ? 'on' : ''}" id="scr-btn">${screenOn ? 'إيقاف' : 'شوف الشاشة'}</button></div>
                 ${screenOn ? `<img id="scr" class="screen-img" alt="" style="margin-top:10px" ${screen ? `src="data:image/jpeg;base64,${screen.jpg}"` : ''}><div class="muted" style="font-size:12px;margin-top:4px">آخر صورة: <span id="scr-at">${screen ? time(screen.at) : '…'}</span></div>` : ''}
             </div>
+            ${fb.length ? fold('feedback', `⭐ آراء العملاء النهارده (${fb.length})`, fb.map((f) => `<div class="list-item"><span class="tno num">${f.ticketNo || ''}</span><div class="main"><b>${'⭐'.repeat(f.stars)}${f.driver ? ` <span class="muted" style="font-weight:600">• ${esc(f.driver)}</span>` : ''}</b>
+                <div class="muted" style="font-size:12.5px">${f.comment ? `"${esc(f.comment)}"` : 'من غير تعليق'} • ${time(f.at)}</div></div></div>`).join(''), `<span class="pill ${fbAvg < 3.5 ? 'red' : 'green'}">${fbAvg} ⭐</span>`) : ''}
             ${fold('recent', `${icon('receipt')} آخر الطلبات`, orderList(live.recent))}
             ${s ? fold('money', '💰 مصروفات ومرتجع وملغي', `<div class="list-item"><div class="main">مصروفات</div><b class="num">${money(s.expensesTotal)}</b></div><div class="list-item"><div class="main">مرتجع</div><b class="num">${money(s.refundsTotal || 0)}</b></div><div class="list-item"><div class="main">ملغي</div><b class="num">${s.voidCount}</b></div><div class="list-item"><div class="main">لسه متحصّلش</div><b class="num">${money(s.unpaidTotal)}</b></div>`) : ''}
             ${(live.alerts || []).length ? fold('alerts', `🔔 آخر التنبيهات (${live.alerts.length})`, live.alerts.slice(0, 8).map((a) => `<div class="list-item"><div class="main"><b>${{ red: '🔴', orange: '🟠', info: '⚪' }[a.level] || ''} ${esc(a.title)}</b>
@@ -535,7 +541,7 @@
             ${!dHome.driver.active ? '<div class="card" style="background:var(--red-soft);color:var(--red);font-weight:800">حسابك متوقف — كلّم المحل</div>' : ''}
             ${q.length ? `<div class="card" style="background:var(--amber-soft);color:var(--amber);font-weight:800">⏳ ${q.length} عملية مستنية النت — هتتبعت لوحدها</div>` : ''}
             ${mo ? `<div class="kpis">
-                <div class="kpi accent"><div class="l">لازم تسلّم للمحل</div><div class="v num">${cur(mo.toHand)}</div><div class="s">عهدة ${money(mo.float)} + حصّلت ${money(mo.cashCollected)}${mo.settled ? ' • اتسوّى ✓' : ''}</div></div>
+                <div class="kpi accent"><div class="l">${mo.toHand < 0 ? 'المحل هيدفعلك' : 'لازم تسلّم للمحل'}</div><div class="v num">${cur(Math.abs(mo.toHand))}</div><div class="s">عهدة ${money(mo.float)} + حصّلت ${money(mo.cashCollected)}${mo.pay ? ` − مستحقاتك ${money(mo.pay)}` : ''}${mo.settled ? ' • اتسوّى ✓' : ''}</div></div>
                 <div class="kpi"><div class="l">سلّمت النهارده</div><div class="v num">${mo.delivered}</div><div class="s">${mo.otherCollected ? `إلكتروني ${money(mo.otherCollected)}` : ''}</div></div></div>` : ''}
             <div class="card"><h3>🛵 معاك دلوقتي (${open.length})</h3>
             ${open.length ? open.map((o) => `<div style="border-bottom:1px dashed var(--line);padding:12px 0">
