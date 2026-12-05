@@ -393,7 +393,7 @@
                     <div class="o-hero-t">
                         <div class="o-label">${s ? `مبيعات الوردية ${s.shiftNo ? `#${s.shiftNo}` : ''}` : 'مبيعات النهارده'}</div>
                         <div class="o-big">${N('hero', sales)}<small>ج.م</small></div>
-                        <div class="o-tags"><span>${I('receipt')}${orders} طلب</span>${live.today.avg ? `<span>${I('chart')}متوسط ${money(live.today.avg)}</span>` : ''}</div>
+                        <div class="o-tags"><span>قيمة كل الطلبات — مش اللي في الدرج</span><span>${I('receipt')}${orders} طلب</span>${live.today.avg ? `<span>${I('chart')}متوسط ${money(live.today.avg)}</span>` : ''}</div>
                     </div>
                     <div class="o-scene">${Scenes.shop({ initial: live.shop, open: !!s })}</div>
                 </div>
@@ -401,8 +401,8 @@
                 ${s ? `<div class="o-foot">النهارده كله <b class="num">${money(live.today.sales)}</b> ج.م • ${live.today.orders} طلب</div>` : ''}
             </section>
             <div class="o-kpis">
-                <div class="o-kpi">${tile('wallet', 'orange')}<div><small>المفروض في الدرج</small><b>${s ? N('drawer', s.expectedCash) : '—'}</b><em>${s ? `بداية ${money(s.openingCash)}` : 'الوردية مقفولة'}</em></div></div>
-                <div class="o-kpi">${tile('scooter', 'navy')}<div><small>مع المناديب</small><b>${s ? N('drv', withDrivers) : '—'}</b><em>${outNow ? `${outNow} طلب في الطريق` : 'مفيش طلبات بره'}</em></div></div>
+                <div class="o-kpi">${tile('wallet', 'orange')}<div><small>المفروض في الدرج</small><b>${s ? N('drawer', s.expectedCash) : '—'}</b><em>${s ? 'الكاش اللي لازم يكون في الدرج دلوقتي' : 'الوردية مقفولة'}</em></div></div>
+                <div class="o-kpi">${tile('scooter', 'navy')}<div><small>مع المناديب</small><b>${s ? N('drv', withDrivers) : '—'}</b><em>كاش لسه ما سلّموهوش${outNow ? ` • ${outNow} طلب في الطريق` : ''}</em></div></div>
                 <button class="o-kpi" data-tab="telegram">${tile('send', 'blue')}<div><small>طلبات تليجرام</small><b class="num">${tgToday.length}</b><em>${tgNew ? `${tgNew} مستني الكاشير` : 'كله اتعامل معاه'}</em></div></button>
                 <div class="o-kpi">${tile('star', 'amber')}<div><small>تقييم العملاء</small><b class="num">${fbAvg != null ? `${fbAvg}<small>/5</small>` : '—'}</b><em>${fb.length ? `${fb.length} تقييم النهارده` : 'لسه مفيش تقييمات'}</em></div></div>
             </div>
@@ -725,12 +725,12 @@
             const methods = Object.entries(r.byMethod);
             $('#r-body').innerHTML = `
                 <div class="kpis">
-                    <div class="kpi accent"><div class="l">المبيعات</div><div class="v num">${cur(r.sales)}</div><div class="s">${r.ordersCount} طلب</div></div>
-                    <div class="kpi"><div class="l">الصافي بعد المصروفات</div><div class="v num">${cur(r.net)}</div><div class="s">مصروفات ${money(r.expensesTotal)}</div></div>
-                    <div class="kpi"><div class="l">متوسط الطلب</div><div class="v num">${cur(r.avgTicket)}</div></div>
+                    <div class="kpi accent"><div class="l">المبيعات</div><div class="v num">${cur(r.sales)}</div><div class="s">${r.ordersCount} طلب • قيمة كل الطلبات</div></div>
+                    <div class="kpi"><div class="l">الصافي بعد المصروفات</div><div class="v num">${cur(r.net)}</div><div class="s">المبيعات − مصروفات ${money(r.expensesTotal)}</div></div>
+                    <div class="kpi"><div class="l">متوسط الطلب</div><div class="v num">${cur(r.avgTicket)}</div><div class="s">العميل بيدفع كام في المتوسط</div></div>
                     <div class="kpi"><div class="l">خصم / ملغي</div><div class="v num">${cur(r.discounts + r.voidTotal)}</div><div class="s">ملغي ${r.voidCount} طلب</div></div>
                 </div>
-                <div class="card"><h3>طرق الدفع</h3>${methods.length ? methods.map(([k, v]) => `<div class="row between" style="padding:5px 0;font-weight:700"><span>${METHOD[k] || k}</span><span class="num">${money(v)}</span></div>`).join('') : '<div class="empty">لا يوجد</div>'}</div>
+                <div class="card"><h3>طرق الدفع</h3><div class="muted" style="font-size:12.5px;font-weight:600;margin-bottom:6px">الكاش بس بيدخل الدرج، والباقي على حسابك</div>${methods.length ? methods.map(([k, v]) => `<div class="row between" style="padding:5px 0;font-weight:700"><span>${METHOD[k] || k}</span><span class="num">${money(v)}</span></div>`).join('') : '<div class="empty">لا يوجد</div>'}</div>
                 <div class="card"><h3>الأكثر مبيعاً</h3>${r.items.length ? bars(r.items.slice(0, 10)) : '<div class="empty">لا يوجد</div>'}</div>
                 <div class="card"><h3>حسب الكاشير</h3>${Object.entries(r.byUser).map(([k, v]) => `<div class="row between" style="padding:5px 0;font-weight:700"><span>${esc(k)} <span class="muted">(${v.count})</span></span><span class="num">${money(v.total)}</span></div>`).join('') || '<div class="empty">لا يوجد</div>'}</div>`;
         } catch (e) { $('#r-body').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
@@ -748,8 +748,10 @@
                 <div class="muted" style="font-size:12.5px;font-weight:600">${date(s.openedAt)} ${time(s.openedAt)}${s.closedAt ? ` ← ${time(s.closedAt)}` : ''} • ${esc(s.openedBy.name)}</div>
                 <div class="row between" style="margin-top:8px;font-weight:700"><span>المبيعات (${s.ordersCount})</span><span class="num">${money(s.sales)}</span></div>
                 <div class="row between muted" style="font-weight:700"><span>مصروفات</span><span class="num">${money(s.expensesTotal)}</span></div>
-                ${s.countedCash != null ? `<div class="row between muted" style="font-weight:700"><span>الدرج: المفروض / الفعلي</span><span class="num">${money(s.expectedCash)} / ${money(s.countedCash)}</span></div>` : ''}
+                ${s.countedCash != null ? `<div class="row between muted" style="font-weight:700"><span>المفروض في الدرج</span><span class="num">${money(s.expectedCash)}</span></div>
+                <div class="row between muted" style="font-weight:700"><span>اتعدّ فعلاً</span><span class="num">${money(s.countedCash)}</span></div>` : ''}
             </div>`).join('') : '<div class="card empty">مفيش ورديات</div>';
+            if (list.length) m.insertAdjacentHTML('afterbegin', '<div class="card muted" style="font-size:12.5px;font-weight:600;line-height:1.9"><b>المبيعات</b> = قيمة كل الطلبات (مش اللي في الدرج)<br><b>المفروض في الدرج</b> = الكاش اللي كان لازم يكون موجود<br><b>زيادة</b> = لقى أكتر من المفروض • <b>عجز</b> = لقى أقل</div>');
         } catch (e) { m.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
     }
 
