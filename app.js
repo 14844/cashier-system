@@ -726,7 +726,7 @@
             $('#r-body').innerHTML = `
                 <div class="kpis">
                     <div class="kpi accent"><div class="l">المبيعات</div><div class="v num">${cur(r.sales)}</div><div class="s">${r.ordersCount} طلب • قيمة كل الطلبات</div></div>
-                    <div class="kpi"><div class="l">الصافي بعد المصروفات</div><div class="v num">${cur(r.net)}</div><div class="s">المبيعات − مصروفات ${money(r.expensesTotal)}</div></div>
+                    <div class="kpi"><div class="l">الصافي بعد المصروفات</div><div class="v num">${cur(r.net)}</div><div class="s">المبيعات − مصروفات ${money(r.expensesTotal)}${r.refundsTotal ? ` − مرتجعات ${money(r.refundsTotal)}` : ''}</div></div>
                     <div class="kpi"><div class="l">متوسط الطلب</div><div class="v num">${cur(r.avgTicket)}</div><div class="s">العميل بيدفع كام في المتوسط</div></div>
                     <div class="kpi"><div class="l">خصم / ملغي</div><div class="v num">${cur(r.discounts + r.voidTotal)}</div><div class="s">ملغي ${r.voidCount} طلب</div></div>
                 </div>
