@@ -8,7 +8,7 @@
 .tile .i { width: 21px; height: 21px; stroke-width: 2.1; filter: drop-shadow(0 1px 1px rgba(0,0,0,.15)); }
 .tile.sm { width: 34px; height: 34px; border-radius: 11px; } .tile.sm .i { width: 17px; height: 17px; }
 .tile.lg { width: 52px; height: 52px; border-radius: 17px; } .tile.lg .i { width: 25px; height: 25px; }
-.tile.orange { background: linear-gradient(145deg, #ffa25a, #e2601a); --tile-shadow: rgba(226,96,26,.7); }
+.tile.orange { background: linear-gradient(145deg, var(--accent-hi, #ffa25a), var(--accent, #e2601a)); --tile-shadow: rgba(var(--accent-rgb, 226, 96, 26), .7); }
 .tile.green { background: linear-gradient(145deg, #4fdc97, #17834f); --tile-shadow: rgba(23,131,79,.7); }
 .tile.red { background: linear-gradient(145deg, #ff8a80, #c4352c); --tile-shadow: rgba(196,53,44,.7); }
 .tile.amber { background: linear-gradient(145deg, #ffd56b, #e09a10); --tile-shadow: rgba(224,154,16,.7); }
@@ -16,7 +16,7 @@
 .tile.navy { background: linear-gradient(145deg, #5a6b96, #232c45); --tile-shadow: rgba(35,44,69,.7); }
 .tile.purple { background: linear-gradient(145deg, #b38cff, #6a3fd4); --tile-shadow: rgba(106,63,212,.7); }
 .tile.gray { background: linear-gradient(145deg, #c9c3bc, #8e877f); --tile-shadow: rgba(100,95,90,.6); }
-.tile.soft { background: var(--accent-soft); color: var(--accent-strong, #c95a18); box-shadow: none; }
+.tile.soft { background: var(--accent-soft); color: var(--accent-strong); box-shadow: none; }
 .tile.soft .i { filter: none; }
 
 /* scooter */

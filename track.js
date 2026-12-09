@@ -83,7 +83,7 @@
 
         const ring = bad ? `<div class="ring-wrap"><div class="ring-ico bad">${I('x')}</div></div>`
             : done ? `<div class="ring-wrap"><div class="ring-ico ok">${I('check')}</div></div>`
-                : `<div class="ring-wrap"><svg class="ring" viewBox="0 0 110 110"><defs><linearGradient id="gRing" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb066"/><stop offset="1" stop-color="#e8702a"/></linearGradient></defs>
+                : `<div class="ring-wrap"><svg class="ring" viewBox="0 0 110 110"><defs><linearGradient id="gRing" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--accent-hi)"/><stop offset="1" style="stop-color:var(--accent)"/></linearGradient></defs>
                     <circle cx="55" cy="55" r="${R}" class="ring-bg"/><circle id="ringFg" cx="55" cy="55" r="${R}" class="ring-fg" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${C.toFixed(1)}"/></svg>
                     <div class="ring-in">${e.mins > 0 ? `<b id="mins" class="num">${e.mins}</b><small>دقيقة</small>` : '<b class="soon">قرّب</b>'}</div></div>`;
         const etaText = bad ? `<small>حالة الطلب</small><b>${d.status === 'returned' ? 'اتلغى' : 'مترفض'}</b><span class="hint">${I('phone')} كلّم المحل لو عندك سؤال</span>`
@@ -119,7 +119,7 @@
 
         app.innerHTML = `<header class="hero ${tone} s-${esc(d.status)}">
                 <div class="glow g1"></div><div class="glow g2"></div>
-                <div class="bar-top"><div class="brand"><span class="logo">${esc((d.shop || 'م').trim().charAt(0))}</span><b>${esc(d.shop)}</b></div>
+                <div class="bar-top"><div class="brand"><span class="logo">${logoOk(d) ? `<img src="${d.brand.logo}" alt="">` : esc((d.shop || 'م').trim().charAt(0))}</span><b>${esc(d.shop)}</b></div>
                     <span class="live ${live ? '' : 'off'}"><i></i>${live ? 'مباشر' : 'بيتصل…'}</span></div>
                 <div class="stage" id="stage"><div class="tilt" id="tilt">${sceneOf(d)}</div></div>
                 <div class="title"><h1>${esc(st.h)}</h1><p>${esc(sub)}</p></div>
@@ -152,6 +152,17 @@
             requestAnimationFrame(run);
         } else m.textContent = e.mins;
         if (e.mins <= 0) render(true);
+    }
+
+    const logoOk = (d) => !!(d && d.brand && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(d.brand.logo || ''));
+    /** The shop's own colours (sent with the order), light or dark like the phone. */
+    function paint(d) {
+        if (!window.Themes) return;
+        const pal = (d && d.brand && d.brand.palette) || 'orange';
+        const mode = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        Themes.apply(document.documentElement, pal, mode);
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.content = Themes.vars(pal, mode)['--accent'];
     }
 
     function render(force) {

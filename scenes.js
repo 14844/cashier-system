@@ -78,7 +78,7 @@
                 <path d="M196 58l12-10h40l-12 10z" fill="#ffffff"/>
                 <path d="M236 58l12-10v36l-12 10z" fill="#d9c4b5"/>
                 <rect x="196" y="58" width="40" height="36" rx="3" fill="url(#scBoxF)"/>
-                <circle cx="216" cy="76" r="10" fill="#e8702a"/><text x="216" y="80.5" text-anchor="middle" font-size="12" font-weight="900" fill="#fff" font-family="Cairo, sans-serif">${esc(String(initial || 'م').trim().charAt(0))}</text>
+                <circle cx="216" cy="76" r="10" style="fill:var(--accent)"/><text x="216" y="80.5" text-anchor="middle" font-size="12" font-weight="900" fill="#fff" font-family="Cairo, sans-serif">${esc(String(initial || 'م').trim().charAt(0))}</text>
                 ${wheel(108)}${wheel(214)}
                 <path d="M88 147a20 20 0 0 1 40 0" fill="none" stroke="url(#scBody)" stroke-width="6" stroke-linecap="round"/>
                 <path d="M160 130c4-24 26-30 46-28 16 2 22 12 22 28z" fill="url(#scBody)"/>
@@ -91,11 +91,11 @@
                 <path d="M190 100c-6-20-20-32-36-34" fill="none" stroke="url(#scJacket)" stroke-width="16" stroke-linecap="round"/>
                 <path d="M158 72l-34 7" stroke="#2f3a58" stroke-width="7" stroke-linecap="round"/>
                 <g class="head"><circle cx="150" cy="50" r="15" fill="url(#scBody)"/>
-                <path d="M137 49a13 13 0 0 1 12-12v12z" fill="#e8702a"/>
+                <path d="M137 49a13 13 0 0 1 12-12v12z" style="fill:var(--accent)"/>
                 <path d="M136 50h14a2 2 0 0 1 2 2v3h-16z" fill="#2b2320" opacity=".85"/></g>
             </g>
             ${bubble ? `<g class="bubble"><path d="M84 14h50a12 12 0 0 1 12 12v8a12 12 0 0 1-12 12h-26l-10 9v-9h-14a12 12 0 0 1-12-12v-8a12 12 0 0 1 12-12z" fill="#fff"/>
-                <circle class="b1" cx="96" cy="30" r="4.5" fill="#e8702a"/><circle class="b2" cx="109" cy="30" r="4.5" fill="#e8702a"/><circle class="b3" cx="122" cy="30" r="4.5" fill="#e8702a"/></g>` : ''}
+                <circle class="b1" cx="96" cy="30" r="4.5" style="fill:var(--accent)"/><circle class="b2" cx="109" cy="30" r="4.5" style="fill:var(--accent)"/><circle class="b3" cx="122" cy="30" r="4.5" style="fill:var(--accent)"/></g>` : ''}
             ${sleep ? '<g class="zz" fill="#fff" font-family="Cairo, sans-serif" font-weight="900"><text x="170" y="34" font-size="16">z</text><text x="184" y="22" font-size="12">z</text><text x="195" y="12" font-size="9">z</text></g>' : ''}
         </svg>`;
     }
@@ -138,7 +138,7 @@
             <g class="paper">
                 <path d="M114 28h92a6 6 0 0 1 6 6v130l-11.5-8-11.5 8-11.5-8-11.5 8-11.5-8-11.5 8-11.5-8-11.5 8V34a6 6 0 0 1 6-6z" fill="url(#rcPaper)"/>
                 <path d="M212 34v130l-6-4V40z" fill="#000" opacity=".05"/>
-                <rect x="128" y="46" width="44" height="8" rx="4" fill="#e8702a"/>
+                <rect x="128" y="46" width="44" height="8" rx="4" style="fill:var(--accent)"/>
                 <g fill="#e3d9d0"><rect x="128" y="68" width="64" height="6" rx="3"/><rect x="128" y="84" width="50" height="6" rx="3"/><rect x="128" y="100" width="58" height="6" rx="3"/></g>
                 <path d="M128 122h64" stroke="#d5cabf" stroke-width="2" stroke-dasharray="4 4"/>
                 <rect x="128" y="132" width="30" height="8" rx="4" fill="#cfc3b8"/><rect x="170" y="132" width="22" height="8" rx="4" fill="#2b2320"/>
@@ -199,7 +199,7 @@
 
     /** The shop itself (owner home). open: lit window, orders floating out. */
     function shop({ initial = 'م', open = true } = {}) {
-        const stripes = Array.from({ length: 7 }, (_, i) => `<path d="M${92 + i * 20} 74h20v20h-20z" fill="${i % 2 ? '#fff' : '#e8702a'}"/><circle cx="${102 + i * 20}" cy="94" r="10" fill="${i % 2 ? '#fff' : '#e8702a'}"/>`).join('');
+        const stripes = Array.from({ length: 7 }, (_, i) => `<path d="M${92 + i * 20} 74h20v20h-20z" style="fill:${i % 2 ? '#fff' : 'var(--accent)'}"/><circle cx="${102 + i * 20}" cy="94" r="10" style="fill:${i % 2 ? '#fff' : 'var(--accent)'}"/>`).join('');
         return `<svg class="scene sc-shop ${open ? 'open' : 'closed'}" viewBox="0 0 320 200" aria-hidden="true">
             <defs>
                 <linearGradient id="shWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffaf5"/><stop offset="1" stop-color="#f0e2d6"/></linearGradient>
@@ -225,7 +225,7 @@
                     <text x="194" y="127.5" text-anchor="middle" font-size="8.5" font-weight="900" fill="#fff" font-family="Cairo, sans-serif">${open ? 'مفتوح' : 'مقفول'}</text></g>
                 <rect x="84" y="174" width="178" height="6" rx="3" fill="#000" opacity=".1"/>
             </g>
-            ${open ? `<g class="tickets">${[0, 1, 2].map((i) => `<g style="--d:${i * 0.9}s"><rect x="${248 + (i % 2) * 18}" y="96" width="22" height="28" rx="4" fill="#fff"/><rect x="${252 + (i % 2) * 18}" y="102" width="14" height="3" rx="1.5" fill="#e8702a"/><rect x="${252 + (i % 2) * 18}" y="109" width="12" height="3" rx="1.5" fill="#e3d9d0"/><rect x="${252 + (i % 2) * 18}" y="115" width="9" height="3" rx="1.5" fill="#e3d9d0"/></g>`).join('')}</g>` : ''}
+            ${open ? `<g class="tickets">${[0, 1, 2].map((i) => `<g style="--d:${i * 0.9}s"><rect x="${248 + (i % 2) * 18}" y="96" width="22" height="28" rx="4" fill="#fff"/><rect x="${252 + (i % 2) * 18}" y="102" width="14" height="3" rx="1.5" style="fill:var(--accent)"/><rect x="${252 + (i % 2) * 18}" y="109" width="12" height="3" rx="1.5" fill="#e3d9d0"/><rect x="${252 + (i % 2) * 18}" y="115" width="9" height="3" rx="1.5" fill="#e3d9d0"/></g>`).join('')}</g>` : ''}
             ${open ? '' : '<g class="zz" fill="#fff" font-family="Cairo, sans-serif" font-weight="900"><text x="236" y="40" font-size="18">z</text><text x="252" y="26" font-size="13">z</text><text x="264" y="15" font-size="10">z</text></g>'}
         </svg>`;
     }

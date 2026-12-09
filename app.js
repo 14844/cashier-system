@@ -19,6 +19,33 @@
     const tile = Scenes.tile;
     const icon = (n) => I(n === 'phone' ? 'mobile' : n); // "phone" here = the mobile device (pairing screens)
 
+    // ------------------------------------------------------------ the shop's look (colour + logo from the PC)
+    const BKEY = 'cashier-brand';
+    const darkQ = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    let brand = null;
+    try { brand = JSON.parse(localStorage.getItem(BKEY)) || null; } catch (e) { /* ignore */ }
+    function paintBrand() {
+        const b = brand || { palette: 'orange' };
+        const mode = darkQ && darkQ.matches ? 'dark' : 'light';
+        if (window.Themes) {
+            Themes.apply(document.documentElement, b.palette, mode);
+            const meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.content = Themes.vars(b.palette, mode)['--accent'];
+        }
+        document.querySelectorAll('.brand-logo').forEach((el) => {
+            if (b.logo && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(b.logo)) { el.classList.add('img'); el.innerHTML = `<img src="${b.logo}" alt="">`; }
+        });
+    }
+    function setBrand(b) {
+        if (!b || typeof b !== 'object') return;
+        if (brand && brand.palette === b.palette && brand.logo === b.logo) return;
+        brand = { palette: String(b.palette || 'orange'), logo: String(b.logo || '') };
+        try { localStorage.setItem(BKEY, JSON.stringify(brand)); } catch (e) { /* ignore */ }
+        paintBrand();
+    }
+    if (darkQ && darkQ.addEventListener) darkQ.addEventListener('change', paintBrand);
+    paintBrand();
+
     // ------------------------------------------------------------ motion (light: CSS + a little JS)
     // Everything is skipped when the phone asks for less motion.
     const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -226,6 +253,7 @@
             pair.done = () => { clearInterval(again); setTimeout(() => c.leave(), 500); };
         });
         pair.done();
+        setBrand(data.brand);
         link = { deviceId: data.deviceId, channel: data.channel, key: data.key, shop: data.shop, supabaseUrl: conn.url, anonKey: conn.key, role: data.role || 'owner', driverName: data.driverName || '' };
         try { localStorage.setItem(STORE, JSON.stringify(link)); } catch (e) { /* ignore */ }
         start();
@@ -245,7 +273,7 @@
                 if (r) { pending.delete(m.id); m.ok ? r.resolve(m.data) : r.reject(new Error(m.error || 'خطأ')); }
             } else if (m.t === 'live') {
                 const first = !live;
-                live = m.data; liveAt = Date.now(); drawTop();
+                live = m.data; liveAt = Date.now(); setBrand(live.brand); drawTop();
                 if (tab === 'live') { drawLive(); if (first) FX.enter($('#main')); }
             } else if (m.t === 'screen') {
                 screen = m; const img = $('#scr'); if (img) img.src = `data:image/jpeg;base64,${m.jpg}`;
@@ -275,7 +303,8 @@
         });
     }
     function forget(msg) {
-        try { localStorage.removeItem(STORE); localStorage.removeItem('cashier-driver-home'); } catch (e) { /* ignore */ } // customers' addresses don't stay on an unlinked phone
+        try { localStorage.removeItem(STORE); localStorage.removeItem('cashier-driver-home'); localStorage.removeItem(BKEY); } catch (e) { /* ignore */ } // customers' addresses don't stay on an unlinked phone
+        brand = null; paintBrand();
         if (chan) chan.leave();
         link = null; chan = null;
         pairScreen(msg);
@@ -295,6 +324,7 @@
             send({ t: 'bye' }).finally(() => setTimeout(() => forget(), 300));
         };
         drawTop();
+        paintBrand();
         go(tab);
     }
 
@@ -508,6 +538,7 @@
     function driverShell() {
         $('#app').innerHTML = `<header class="top"><span class="brand-logo">${esc((link.shop || 'م').trim().charAt(0))}</span><h1>${esc(link.shop || 'المحل')}</h1><span id="status"></span>
             <button id="out" aria-label="خروج">${icon('logout')}</button></header><main id="main"><div class="card empty">بيحمّل…</div></main>`;
+        paintBrand();
         $('#out').onclick = () => { if (confirm('تفصل الموبايل ده؟ هتحتاج تربطه تاني من الكمبيوتر.')) send({ t: 'bye' }).finally(() => setTimeout(() => forget(), 300)); };
         // Last known list kept on the phone, so a reload with no signal still shows his orders.
         try { dHome = JSON.parse(localStorage.getItem(HKEY)) || null; } catch (e) { /* ignore */ }
@@ -538,7 +569,7 @@
         call('home', {}).then((d) => { setHome(d); drawDriver(); }).catch(() => {});
     }
 
-    function setHome(d) { dHome = d; try { localStorage.setItem(HKEY, JSON.stringify(d)); } catch (e) { /* ignore */ } }
+    function setHome(d) { dHome = d; if (d) setBrand(d.brand); try { localStorage.setItem(HKEY, JSON.stringify(d)); } catch (e) { /* ignore */ } }
 
     function queueAction(item) {
         const q = loadQ();
