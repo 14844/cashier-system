@@ -125,6 +125,7 @@
         /** The sliding highlight behind the active tab. */
         tabs() {
             const bar = $('.tabs'); const on = bar && bar.querySelector('.on'); const ind = bar && bar.querySelector('.ind');
+            if (ind && !on) ind.style.width = '0'; // a page outside the tab bar (offers)
             if (!on || !ind) return;
             ind.style.width = `${on.offsetWidth - 12}px`;
             ind.style.transform = `translateX(${on.offsetLeft + 6}px)`;
@@ -252,16 +253,31 @@
             setTimeout(() => { clearInterval(again); c.leave(); reject(new Error('مفيش رد — اتأكد من الكود وإن الكمبيوتر متصل بالنت')); }, 25000);
             pair.done = () => { clearInterval(again); setTimeout(() => c.leave(), 500); };
         });
-        pair.done();
-        setBrand(data.brand);
         link = { deviceId: data.deviceId, channel: data.channel, key: data.key, shop: data.shop, supabaseUrl: conn.url, anonKey: conn.key, role: data.role || 'owner', driverName: data.driverName || '' };
+        // The PC answered on the pairing channel. Before saying "linked", prove the real link works:
+        // a full round trip on this phone's own encrypted channel. Only then is it saved (PC side too).
+        const btn = $('form.pair button');
+        if (btn) btn.textContent = 'بيتأكد من الربط…';
+        await openChannel();
+        let ok = null;
+        for (let i = 0; i < 4 && !ok; i++) {
+            try { ok = await call('ping', {}, 6000); } catch (e) { /* channel still joining: try again */ }
+        }
+        pair.done();
+        if (!ok) {
+            if (chan) chan.leave();
+            chan = null; link = null;
+            throw new Error('الكمبيوتر رد بس الربط مكملش — اعمل كود جديد من الكمبيوتر وجرّب تاني');
+        }
+        setBrand(ok.brand || data.brand);
         try { localStorage.setItem(STORE, JSON.stringify(link)); } catch (e) { /* ignore */ }
+        toast('اتربط ✅');
         start();
     }
 
     // ------------------------------------------------------------ linked
-    async function start() {
-        startedAt = Date.now();
+    async function openChannel() {
+        if (chan) return;
         key = await RCrypto.importKey(link.key);
         chan = rt.channel(`pos-${link.channel}`, async (ev, p) => {
             if (ev !== 'm' || !p || !p.d) return;
@@ -284,6 +300,11 @@
                 forget('الموبايل ده اتفصل من الكمبيوتر');
             }
         });
+    }
+
+    async function start() {
+        startedAt = Date.now();
+        await openChannel();
         if (link.role === 'driver') { driverShell(); return; }
         shell();
         watch();
@@ -294,12 +315,12 @@
 
     async function send(obj) { chan.send('m', { d: await RCrypto.seal(key, obj) }); }
     function watch() { if (!document.hidden && chan) send({ t: 'watch', screen: tab === 'live' && screenOn }); }
-    function call(m, p) {
+    function call(m, p, wait = 15000) {
         const id = Math.random().toString(36).slice(2);
         return new Promise((resolve, reject) => {
             pending.set(id, { resolve, reject });
             send({ t: 'req', id, m, p });
-            setTimeout(() => { if (pending.delete(id)) reject(new Error('الكمبيوتر مش بيرد — ممكن يكون مقفول أو النت فاصل')); }, 15000);
+            setTimeout(() => { if (pending.delete(id)) reject(new Error('الكمبيوتر مش بيرد — ممكن يكون مقفول أو النت فاصل')); }, wait);
         });
     }
     function forget(msg) {
@@ -312,13 +333,14 @@
 
     function shell() {
         $('#app').innerHTML = `<header class="top"><span class="brand-logo" id="logo">${esc((link.shop || 'م').trim().charAt(0))}</span><h1 id="shop">${esc(link.shop || 'المحل')}</h1><span id="status"></span>
-            <button id="out" aria-label="خروج">${icon('logout')}</button></header>
+            <button id="offers-btn" aria-label="العروض">${I('tag')}</button><button id="out" aria-label="خروج">${icon('logout')}</button></header>
             <main id="main"></main>
             <nav class="tabs"><span class="ind"></span>${[['live', 'الرئيسية', 'live'], ['orders', 'الطلبات', 'receipt'], ['telegram', 'تليجرام', 'send'], ['reports', 'التقارير', 'chart'], ['shifts', 'الورديات', 'clock']]
                 .map(([id, l, i]) => `<button data-tab="${id}" class="${tab === id ? 'on' : ''}">${icon(i)}<span>${l}</span></button>`).join('')}</nav>`;
         $('.tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { FX.haptic(); go(b.dataset.tab); } };
         window.addEventListener('resize', FX.tabs);
         FX.pull(() => { FX.prev = {}; go(tab); });
+        $('#offers-btn').onclick = () => { FX.haptic(); go('offers'); };
         $('#out').onclick = () => {
             if (!confirm('تفصل الموبايل ده عن المحل؟ هتحتاج تربطه تاني من الكمبيوتر.')) return;
             send({ t: 'bye' }).finally(() => setTimeout(() => forget(), 300));
@@ -365,7 +387,7 @@
         document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
         window.scrollTo(0, 0);
         FX.tabs();
-        ({ live: drawLive, orders: drawOrders, telegram: drawTelegram, reports: drawReports, shifts: drawShifts })[t]();
+        ({ live: drawLive, orders: drawOrders, telegram: drawTelegram, reports: drawReports, shifts: drawShifts, offers: drawOffers })[t]();
         FX.enter($('#main'));
         watch();
     }
@@ -768,6 +790,117 @@
     }
 
     // ------------------------------------------------------------ shifts
+    // ------------------------------------------------------------ offers (owner can manage them from here)
+    const OFFER_ST = { live: ['green', 'شغال'], soon: ['amber', 'لسه هيبدأ'], ended: ['', 'خلص'], paused: ['', 'متوقف'] };
+    const OFFER_KIND = { item: 'خصم على صنف', combo: 'كومبو', order: 'خصم على الطلب' };
+    let offersData = null;
+    async function drawOffers() {
+        const m = $('#main');
+        m.innerHTML = '<div class="card empty">بيحمّل…</div>';
+        try {
+            offersData = await call('offers', {});
+            if (tab !== 'offers') return;
+            const list = offersData.list;
+            m.innerHTML = `<div class="row between" style="margin-bottom:10px"><h2 style="font-size:20px;font-weight:900">العروض</h2>
+                    <button class="btn primary" id="of-add" style="width:auto;padding:0 16px">+ عرض جديد</button></div>
+                <p class="muted" style="font-weight:600;font-size:13px;margin:0 0 12px">السيستم بيطبّق العرض لوحده في الكاشير والبوت. البوت مبيعرفش غير العروض اللي هنا.</p>
+                ${list.length ? list.map((o) => `<div class="card offer ${o.status}">
+                    <div class="row between"><b style="font-size:16px">${esc(o.name)}${o.isNew ? ' <span class="pill amber">جديد</span>' : ''}</b><span class="pill ${OFFER_ST[o.status][0]}">${OFFER_ST[o.status][1]}</span></div>
+                    <div class="muted" style="font-size:12px;font-weight:700">${OFFER_KIND[o.kind]}</div>
+                    <div style="font-weight:800;margin:6px 0">${esc(o.desc.what)}</div>
+                    <div class="muted" style="font-size:12.5px;font-weight:700">${esc(o.desc.until)}</div>
+                    <div class="row" style="gap:8px;margin-top:10px">
+                        <button class="btn" style="flex:1" data-of-act="${esc(o.id)}">${o.active !== false ? 'وقّفه' : 'شغّله'}</button>
+                        <button class="btn" style="flex:1" data-of-edit="${esc(o.id)}">تعديل</button>
+                        <button class="btn" style="flex:none;width:46px;color:var(--red)" data-of-del="${esc(o.id)}">✕</button>
+                    </div></div>`).join('') : '<div class="card empty">مفيش عروض لسه — اعمل أول عرض</div>'}`;
+            $('#of-add').onclick = () => offerSheet(null);
+            m.querySelectorAll('[data-of-edit]').forEach((b) => { b.onclick = () => offerSheet(list.find((o) => o.id === b.dataset.ofEdit)); });
+            m.querySelectorAll('[data-of-act]').forEach((b) => { b.onclick = async () => { const o = list.find((x) => x.id === b.dataset.ofAct); try { await call('offerActive', { id: o.id, active: o.active === false }); toast(o.active === false ? 'العرض اشتغل' : 'العرض اتوقف'); drawOffers(); } catch (e) { toast(e.message); } }; });
+            m.querySelectorAll('[data-of-del]').forEach((b) => { b.onclick = async () => { const o = list.find((x) => x.id === b.dataset.ofDel); if (!confirm(`تحذف عرض «${o.name}»؟`)) return; try { await call('deleteOffer', { id: o.id }); drawOffers(); } catch (e) { toast(e.message); } }; });
+        } catch (e) { m.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+    }
+
+    function offerSheet(o) {
+        const menu = offersData.menu;
+        const pad2 = (n) => String(n).padStart(2, '0');
+        const loc = (iso) => { if (!iso) return ''; const d = new Date(iso); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+        const d = o ? JSON.parse(JSON.stringify(o)) : { kind: 'item', mode: 'price', value: '', minTotal: '', targets: [{ menuId: '', variantId: '' }], parts: [{ menuId: '', variantId: '', qty: 1 }, { menuId: '', variantId: '', qty: 1 }] };
+        if (!d.targets || !d.targets.length) d.targets = [{ menuId: '', variantId: '' }];
+        if (!d.parts || !d.parts.length) d.parts = [{ menuId: '', variantId: '', qty: 1 }, { menuId: '', variantId: '', qty: 1 }];
+        let limited = !!(d.from || d.to);
+        const rows = () => (d.kind === 'combo' ? d.parts : d.targets);
+        const sel = (r, k) => {
+            const it = menu.find((i) => i.id === r.menuId);
+            return `<div class="of-row">${d.kind === 'combo' ? `<input class="input" type="number" inputmode="numeric" min="1" data-q="${k}" value="${r.qty || 1}" style="width:64px;text-align:center">` : ''}
+                <select class="input" data-m="${k}"><option value="">اختار صنف…</option>${menu.map((i) => `<option value="${esc(i.id)}" ${i.id === r.menuId ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select>
+                ${it && it.variants.length > 1 ? `<select class="input" data-v="${k}"><option value="">كل الأحجام</option>${it.variants.map((v) => `<option value="${esc(v.id)}" ${v.id === r.variantId ? 'selected' : ''}>${esc(v.label)} ${money(v.price)}</option>`).join('')}</select>` : ''}
+                ${rows().length > 1 ? `<button class="btn" data-x="${k}" style="width:44px;flex:none">✕</button>` : ''}</div>`;
+        };
+        const html = () => `<h2 style="font-size:20px;font-weight:900;margin-bottom:10px">${o ? 'تعديل العرض' : 'عرض جديد'}</h2>
+            <label class="of-l">اسم العرض</label><input class="input" id="of-name" value="${esc(d.name || '')}" maxlength="60" placeholder="مثلاً: عرض الفطار">
+            <div class="chips" style="margin:10px 0">${Object.entries(OFFER_KIND).map(([k, l]) => `<button class="chip ${d.kind === k ? 'on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>
+            ${d.kind === 'item' ? `<div class="chips">${[['price', 'سعر خاص'], ['pct', 'نسبة %'], ['amount', 'خصم بالجنيه']].map(([k, l]) => `<button class="chip ${d.mode === k ? 'on' : ''}" data-md="${k}">${l}</button>`).join('')}</div>` : ''}
+            ${d.kind === 'order' ? `<div class="chips">${[['pct', 'نسبة %'], ['amount', 'مبلغ بالجنيه']].map(([k, l]) => `<button class="chip ${d.mode === k ? 'on' : ''}" data-md="${k}">${l}</button>`).join('')}</div>` : ''}
+            ${d.kind !== 'order' ? `<label class="of-l">${d.kind === 'combo' ? 'الكومبو فيه' : 'الأصناف'}</label>${rows().map(sel).join('')}<button class="btn" id="of-more" style="margin:4px 0 8px">+ ${d.kind === 'combo' ? 'حاجة كمان' : 'صنف تاني'}</button>` : ''}
+            <label class="of-l">${d.kind === 'combo' ? 'سعر الكومبو كله' : d.mode === 'price' ? 'سعر القطعة في العرض' : d.mode === 'pct' ? 'نسبة الخصم %' : 'الخصم بالجنيه'}</label>
+            <input class="input" id="of-val" type="number" inputmode="decimal" value="${esc(d.value)}">
+            ${d.kind === 'order' ? `<label class="of-l">لو الطلب من (اختياري)</label><input class="input" id="of-min" type="number" inputmode="decimal" value="${esc(d.minTotal || '')}">` : ''}
+            <div class="chips" style="margin:12px 0 6px"><button class="chip ${!limited ? 'on' : ''}" data-l="0">مفتوح</button><button class="chip ${limited ? 'on' : ''}" data-l="1">لفترة محدودة</button></div>
+            ${limited ? `<label class="of-l">يبدأ</label><input class="input" id="of-from" type="datetime-local" value="${esc(loc(d.from) || loc(new Date().toISOString()))}">
+                <label class="of-l">ينتهي</label><input class="input" id="of-to" type="datetime-local" value="${esc(loc(d.to))}">` : ''}
+            <label class="of-l">كلمة للعميل (اختياري)</label><input class="input" id="of-note" maxlength="160" value="${esc(d.note || '')}">
+            ${d.kind !== 'order' ? `<label style="display:flex;gap:8px;align-items:center;font-weight:700;margin-top:10px"><input type="checkbox" id="of-new" ${d.isNew ? 'checked' : ''}> صنف جديد (البوت يرشّحه)</label>` : ''}
+            <button class="btn primary block" id="of-save" style="margin-top:14px">حفظ العرض</button>`;
+        sheet('<div id="of-sheet"></div>', (el, close) => {
+            const box = el.querySelector('#of-sheet');
+            const read = () => {
+                const v = (id) => { const x = box.querySelector(`#${id}`); return x ? x.value : undefined; };
+                ['name', 'note'].forEach((k) => { if (v(`of-${k}`) !== undefined) d[k] = v(`of-${k}`); });
+                if (v('of-val') !== undefined) d.value = v('of-val');
+                if (v('of-min') !== undefined) d.minTotal = v('of-min');
+                if (limited) { d.from = v('of-from') || ''; d.to = v('of-to') || ''; }
+                const n = box.querySelector('#of-new'); if (n) d.isNew = n.checked;
+            };
+            const draw = () => { box.innerHTML = html(); };
+            box.onclick = async (e) => {
+                const b = e.target.closest('[data-k],[data-md],[data-l],[data-x],#of-more,#of-save');
+                if (!b) return;
+                read();
+                if (b.dataset.k) { d.kind = b.dataset.k; d.mode = d.kind === 'item' ? 'price' : 'pct'; }
+                if (b.dataset.md) d.mode = b.dataset.md;
+                if (b.dataset.l) limited = b.dataset.l === '1';
+                if (b.dataset.x) rows().splice(Number(b.dataset.x), 1);
+                if (b.id === 'of-more') rows().push({ menuId: '', variantId: '', qty: 1 });
+                if (b.id === 'of-save') {
+                    if (limited && !d.to) return toast('حدد العرض ينتهي إمتى');
+                    b.disabled = true;
+                    try {
+                        await call('saveOffer', {
+                            id: o ? o.id : undefined, name: d.name, kind: d.kind, mode: d.mode, value: d.value, minTotal: d.minTotal, note: d.note,
+                            isNew: d.kind !== 'order' && !!d.isNew, active: o ? o.active !== false : true,
+                            from: limited && d.from ? new Date(d.from).toISOString() : null, to: limited && d.to ? new Date(d.to).toISOString() : null,
+                            targets: d.kind === 'item' ? d.targets.filter((r) => r.menuId) : undefined, parts: d.kind === 'combo' ? d.parts.filter((r) => r.menuId) : undefined,
+                        });
+                        toast('اتحفظ العرض ✅');
+                        close();
+                        drawOffers();
+                    } catch (x) { toast(x.message); b.disabled = false; }
+                    return;
+                }
+                draw();
+            };
+            box.onchange = (e) => {
+                const t = e.target;
+                read();
+                if (t.dataset.m !== undefined) { const r = rows()[Number(t.dataset.m)]; r.menuId = t.value; r.variantId = ''; draw(); }
+                if (t.dataset.v !== undefined) rows()[Number(t.dataset.v)].variantId = t.value;
+                if (t.dataset.q !== undefined) rows()[Number(t.dataset.q)].qty = Math.max(1, Number(t.value) || 1);
+            };
+            draw();
+        });
+    }
+
     async function drawShifts() {
         const m = $('#main');
         m.innerHTML = '<div class="card empty">بيحمّل…</div>';
